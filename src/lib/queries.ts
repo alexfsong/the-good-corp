@@ -1,10 +1,12 @@
-import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, like, lt, notLike, sql } from "drizzle-orm";
 import { ballKnowledge, MIN_RANKED_PICKS, type PickStats } from "./betting/score";
 import type { Line, Market, Side } from "./betting/types";
 import type { Db } from "./db";
 import { bet, feed, game, line, player, user, type BetStatus } from "./db/schema";
 import { listFriends, toPerson, type Person } from "./friends";
 import { HOUR, MAX_LINE_AGE } from "./odds/pace";
+import { SAMPLE_PREFIX } from "./odds/sample";
+import { lastFetchedBy, type OddsSource } from "./odds/source";
 
 /** How far ahead the board looks. Books post lines weeks early that nobody needs yet. */
 const BOARD_WINDOW = 8 * 24 * HOUR;
@@ -31,11 +33,12 @@ export type BoardGame = {
   friends: Pick[];
 };
 
-/** Upcoming games in one sport, with current lines and picks by you and your friends. */
+/** This source's upcoming games in one sport, with current lines and picks by you and your friends. */
 export async function getBoard(
   db: Db,
   viewer: Person,
   sportKey: string,
+  source: OddsSource,
   now: Date,
 ): Promise<BoardGame[]> {
   const games = await db
@@ -45,6 +48,7 @@ export async function getBoard(
       and(
         eq(game.sport, sportKey),
         eq(game.status, "scheduled"),
+        (source.isSample ? like : notLike)(game.id, `${SAMPLE_PREFIX}%`),
         gt(game.startsAt, now),
         lt(game.startsAt, new Date(now.getTime() + BOARD_WINDOW)),
       ),
@@ -91,13 +95,14 @@ export async function getBoard(
     .filter((g) => g.lines.length > 0 || g.yours.length > 0 || g.friends.length > 0);
 }
 
-/** When this sport's odds last came in, and whether the latest try failed. */
+/** When this sport's odds last came in from this source, and whether the latest try failed. */
 export async function getOddsStatus(
   db: Db,
   sportKey: string,
+  source: OddsSource,
 ): Promise<{ fetchedAt: Date | null; failed: boolean }> {
   const [row] = await db.select().from(feed).where(eq(feed.key, `odds:${sportKey}`));
-  return { fetchedAt: row?.fetchedAt ?? null, failed: Boolean(row?.error) };
+  return { fetchedAt: lastFetchedBy(source, row), failed: Boolean(row?.error) };
 }
 
 export type PickWithGame = Pick & {

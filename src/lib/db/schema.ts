@@ -206,6 +206,8 @@ export const bet = pgTable(
 export const feed = pgTable("feed", {
   key: text("key").primaryKey(),
   fetchedAt: time("fetched_at"),
+  /** Whether that was for made-up games. */
+  sample: boolean("sample"),
   lockedUntil: time("locked_until"),
   error: text("error"),
 });

@@ -3,8 +3,10 @@ import { placeBet, settleGame } from "@/lib/bets";
 import type { Db } from "@/lib/db";
 import { bet, game } from "@/lib/db/schema";
 import { acceptInvite } from "@/lib/friends";
+import { sampleSource } from "@/lib/odds/sample";
+import type { OddsSource } from "@/lib/odds/source";
 import { refreshOdds } from "@/lib/odds/sync";
-import { getBoard, getLeaderboard, getPicks, getProfile } from "@/lib/queries";
+import { getBoard, getLeaderboard, getOddsStatus, getPicks, getProfile } from "@/lib/queries";
 import { ALL_SPORTS } from "@/lib/sports";
 import { addPlayer, chiefsBills, FakeSource, hoursFrom, NFL, START, testDb } from "./helpers";
 
@@ -13,11 +15,12 @@ const before = hoursFrom(START, -5);
 const alex = { id: "alex", username: "alex" };
 
 let db: Db;
+let source: FakeSource;
 beforeEach(async () => {
   db = await testDb();
   for (const id of ["alex", "sam", "stranger"]) await addPlayer(db, id);
   await acceptInvite(db, "alex", "invite-sam");
-  const source = new FakeSource();
+  source = new FakeSource();
   source.odds = [chiefsBills(), chiefsBills({ id: "g2", startsAt: hoursFrom(START, 24 * 20) })];
   await refreshOdds({ db, source, sports: [nfl], now: before }, nfl);
 });
@@ -49,7 +52,7 @@ describe("the board", () => {
     await pick("alex", "home");
     await pick("sam", "away");
     await pick("stranger", "away");
-    const board = await getBoard(db, alex, NFL, before);
+    const board = await getBoard(db, alex, NFL, source, before);
     expect(board.map((g) => g.id)).toEqual(["g1"]);
     expect(board[0].lines).toHaveLength(6);
     expect(board[0].yours.map((p) => p.side)).toEqual(["home"]);
@@ -57,15 +60,31 @@ describe("the board", () => {
   });
 
   it("drops games once they start", async () => {
-    expect(await getBoard(db, alex, NFL, START)).toEqual([]);
+    expect(await getBoard(db, alex, NFL, source, START)).toEqual([]);
   });
 
   it("hides lines that are too old to bet on", async () => {
-    expect(await getBoard(db, alex, NFL, hoursFrom(before, -1))).toHaveLength(1);
-    const source = new FakeSource();
+    expect(await getBoard(db, alex, NFL, source, hoursFrom(before, -1))).toHaveLength(1);
     source.odds = [chiefsBills({ id: "g3", startsAt: hoursFrom(START, 48) })];
     await refreshOdds({ db, source, sports: [nfl], now: hoursFrom(before, 2) }, nfl);
-    expect(await getBoard(db, alex, NFL, hoursFrom(before, 40))).toEqual([]);
+    expect(await getBoard(db, alex, NFL, source, hoursFrom(before, 40))).toEqual([]);
+  });
+});
+
+describe("made-up games", () => {
+  it("never appear next to real ones", async () => {
+    const sample = sampleSource(() => before);
+    expect(await getOddsStatus(db, NFL, sample)).toEqual({ fetchedAt: null, failed: false });
+    await refreshOdds({ db, source: sample, sports: [nfl], now: before }, nfl);
+
+    const madeUp = async (from: OddsSource) =>
+      (await getBoard(db, alex, NFL, from, before)).map((g) => g.id.startsWith("sample-"));
+    expect(new Set(await madeUp(sample))).toEqual(new Set([true]));
+    expect(await madeUp(source)).toEqual([false]);
+
+    // The last refresh wasn't for real games, so the page should say it's getting them.
+    expect(await getOddsStatus(db, NFL, sample)).toEqual({ fetchedAt: before, failed: false });
+    expect(await getOddsStatus(db, NFL, source)).toEqual({ fetchedAt: null, failed: false });
   });
 });
 

@@ -26,3 +26,14 @@ export interface OddsSource {
   fetchOdds(sportKey: string): Promise<{ events: OddsEvent[]; credits: Credits | null }>;
   fetchScores(sportKey: string): Promise<{ events: ScoreEvent[]; credits: Credits | null }>;
 }
+
+/**
+ * When this source last filled a feed. Made-up games don't count once there's
+ * an odds key, so every sport switches to real ones right away.
+ */
+export function lastFetchedBy(
+  source: OddsSource,
+  feed: { fetchedAt: Date | null; sample: boolean | null } | undefined,
+): Date | null {
+  return feed?.sample === source.isSample ? feed.fetchedAt : null;
+}

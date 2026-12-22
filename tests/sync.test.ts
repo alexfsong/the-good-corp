@@ -4,6 +4,7 @@ import { placeBet } from "@/lib/bets";
 import type { Db } from "@/lib/db";
 import { bet, feed, game, line, player, quota } from "@/lib/db/schema";
 import { sampleSource } from "@/lib/odds/sample";
+import type { OddsSource } from "@/lib/odds/source";
 import { refreshOdds, refreshScores } from "@/lib/odds/sync";
 import { OddsApiError } from "@/lib/odds/the-odds-api";
 import { ALL_SPORTS } from "@/lib/sports";
@@ -208,5 +209,21 @@ describe("sample games", () => {
     await refreshOdds({ db, source, sports: [nfl], now: hoursFrom(now, 30) }, nfl);
     const last = (await db.select().from(bet).where(eq(bet.gameId, games.at(-1)!.id)))[0];
     expect(last.status).toBe("void");
+  });
+
+  it("switches every sport as soon as a key is added or removed, however slow the usual pace", async () => {
+    const sample = sampleSource(() => before);
+    const sports = [nfl, nba];
+    const refreshAll = async (from: OddsSource, now: Date) => {
+      const results = [];
+      for (const sport of sports) results.push(await refreshOdds({ db, source: from, sports, now }, sport));
+      return results;
+    };
+    source.credits = { remaining: 400, used: 100 };
+
+    expect(await refreshAll(sample, before)).toEqual(["updated", "updated"]);
+    expect(await refreshAll(source, hoursFrom(before, 0.25))).toEqual(["updated", "updated"]);
+    expect(await refreshAll(source, hoursFrom(before, 0.5))).toEqual(["skipped", "skipped"]);
+    expect(await refreshAll(sample, hoursFrom(before, 0.75))).toEqual(["updated", "updated"]);
   });
 });

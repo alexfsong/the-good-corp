@@ -7,7 +7,7 @@ import type { Sport } from "../sports";
 import { consensusLines } from "./consensus";
 import { HOUR, shouldFetchOdds, shouldFetchScores, type Quota } from "./pace";
 import { SAMPLE_PREFIX } from "./sample";
-import type { Credits, OddsSource, ScoreEvent } from "./source";
+import { lastFetchedBy, type Credits, type OddsSource, type ScoreEvent } from "./source";
 import { OddsApiError } from "./the-odds-api";
 
 /** A refresh that takes longer than this has died, so someone else may try. */
@@ -160,7 +160,7 @@ async function hasGameToGrade(db: Db, sport: Sport, now: Date): Promise<boolean>
 
 /** Runs a paid job at most once per interval, even with many visitors arriving together. */
 async function runIfDue(
-  { db, sports, now = new Date() }: Context,
+  { db, source, sports, now = new Date() }: Context,
   key: string,
   isDue: (input: {
     quota: Quota | null;
@@ -173,7 +173,7 @@ async function runIfDue(
   const [current] = await db.select().from(feed).where(eq(feed.key, key));
   const input = { quota: await readQuota(db), sports: sports.length, now };
   if (current?.lockedUntil && current.lockedUntil > now) return "skipped";
-  if (!isDue({ ...input, lastFetchedAt: current?.fetchedAt ?? null })) return "skipped";
+  if (!isDue({ ...input, lastFetchedAt: lastFetchedBy(source, current) })) return "skipped";
 
   const lockedUntil = new Date(now.getTime() + LOCK_MS);
   const [claimed] = await db
@@ -187,7 +187,7 @@ async function runIfDue(
     .returning();
   if (!claimed) return "skipped";
   // Someone may have finished a refresh between our first look and taking the lock.
-  if (!isDue({ ...input, lastFetchedAt: claimed.fetchedAt })) {
+  if (!isDue({ ...input, lastFetchedAt: lastFetchedBy(source, claimed) })) {
     await db.update(feed).set({ lockedUntil: null }).where(eq(feed.key, key));
     return "skipped";
   }
@@ -197,7 +197,7 @@ async function runIfDue(
     if (credits) await saveQuota(db, credits, now);
     await db
       .update(feed)
-      .set({ fetchedAt: now, lockedUntil: null, error: null })
+      .set({ fetchedAt: now, sample: source.isSample, lockedUntil: null, error: null })
       .where(eq(feed.key, key));
     return "updated";
   } catch (error) {

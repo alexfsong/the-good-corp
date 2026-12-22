@@ -44,12 +44,13 @@ async function Games({ searchParams }: { searchParams: Props["searchParams"] }) 
   ]);
   const now = new Date();
   const db = await getDb();
+  const source = getOddsSource();
   const sports = enabledSports();
   const sport = sports.find((s) => s.slug === query.sport) ?? sports[0];
 
   const [games, odds, openStake] = await Promise.all([
-    getBoard(db, viewer, sport.key, now),
-    getOddsStatus(db, sport.key),
+    getBoard(db, viewer, sport.key, source, now),
+    getOddsStatus(db, sport.key, source),
     openStakeCents(db, viewer.id),
   ]);
   const days = Map.groupBy(games, (game) => formatDay(game.startsAt, timeZone, now));
@@ -65,7 +66,7 @@ async function Games({ searchParams }: { searchParams: Props["searchParams"] }) 
         }))}
       />
 
-      {getOddsSource().isSample && (
+      {source.isSample && (
         <p className="rounded-xl bg-wash px-4 py-3">
           <strong>These are made-up games.</strong> Real ones show up once an odds key is set.
         </p>
@@ -128,7 +129,7 @@ function NoGames({
   fetchedAt: Date | null;
   failed: boolean;
 }) {
-  // Only the very first visitor sees this, for the second or two the odds take to arrive.
+  // Only the first visitor sees this, for the second or two the odds take to arrive.
   if (!fetchedAt && !failed) {
     return (
       <div>
