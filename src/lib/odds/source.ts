@@ -1,0 +1,28 @@
+import type { Bookmaker } from "./consensus";
+
+/** A game with every bookmaker's prices, as the odds provider lists it. */
+export type OddsEvent = {
+  id: string;
+  homeTeam: string;
+  awayTeam: string;
+  startsAt: Date;
+  bookmakers: Bookmaker[];
+};
+
+export type ScoreEvent = {
+  id: string;
+  homeTeam: string;
+  awayTeam: string;
+  completed: boolean;
+  /** Points by full team name. Null before the game starts. */
+  scores: Record<string, number> | null;
+};
+
+export type Credits = { remaining: number; used: number };
+
+export interface OddsSource {
+  /** True for made-up games, which the app labels as samples. */
+  readonly isSample: boolean;
+  fetchOdds(sportKey: string): Promise<{ events: OddsEvent[]; credits: Credits | null }>;
+  fetchScores(sportKey: string): Promise<{ events: ScoreEvent[]; credits: Credits | null }>;
+}

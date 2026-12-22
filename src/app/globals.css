@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+/* Banknote paper, green-black ink, treasury green, and the red of a serial number. */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#e9efe3, #0c1410);
+  --card: light-dark(#f8fbf4, #141e18);
+  --ink: light-dark(#11251a, #e3ecdf);
+  --soft: light-dark(#4c6053, #97aa9b);
+  --rule: light-dark(#c3d0be, #2a3a30);
+  --edge: light-dark(#6e8474, #6c8375);
+  --green: light-dark(#17633d, #6ccb95);
+  --on-green: light-dark(#f4faf0, #07140d);
+  --wash: light-dark(#d3e5ce, #1a3426);
+  --red: light-dark(#a3301c, #f0907c);
+  --red-wash: light-dark(#f2ddd3, #3b201a);
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-rule: var(--rule);
+  --color-edge: var(--edge);
+  --color-green: var(--green);
+  --color-on-green: var(--on-green);
+  --color-wash: var(--wash);
+  --color-red: var(--red);
+  --color-red-wash: var(--red-wash);
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-padding-block: 5rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 750;
+    font-stretch: 112%;
+    letter-spacing: -0.015em;
+    line-height: 1.1;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--green);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  dialog::backdrop {
+    background: rgb(6 16 10 / 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
