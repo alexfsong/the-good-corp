@@ -54,13 +54,17 @@ export class OddsApiError extends Error {
 export function theOddsApi(apiKey: string, fetcher: typeof fetch = fetch): OddsSource {
   async function get(path: string, params: Record<string, string>) {
     const url = new URL(`${BASE_URL}${path}`);
-    url.search = new URLSearchParams({ apiKey, ...params }).toString();
+    url.search = new URLSearchParams(params).toString();
 
     let response: Response;
     try {
-      response = await fetcher(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      response = await fetcher(url, {
+        // Not in the address, where the key could end up in logs.
+        headers: { "x-api-key": apiKey },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      });
     } catch (error) {
-      // Never include the URL in an error. It holds the key.
       const reason = error instanceof Error ? error.name : "network error";
       throw new OddsApiError("unavailable", `Couldn't reach The Odds API (${reason})`);
     }
