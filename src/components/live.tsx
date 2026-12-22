@@ -4,22 +4,44 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 const INTERVAL = 60_000;
+/** Look again soon after opening, in case someone else's visit was already fetching a result. */
+const SECOND_LOOK = 10_000;
 
-/** Pulls in new odds, picks and results every minute while someone is looking. */
-export function AutoRefresh() {
+/** Has the server fetch new odds and results, and says whether there was anything new. */
+async function updateServer(): Promise<boolean> {
+  try {
+    const response = await fetch("/api/refresh", { method: "POST" });
+    return response.ok && (await response.json()).changed;
+  } catch {
+    return false;
+  }
+}
+
+/** Keeps odds, picks and results current while someone is looking. */
+export function LiveUpdates() {
   const router = useRouter();
   useEffect(() => {
-    let last = Date.now();
-    function refreshIfDue() {
-      if (document.visibilityState !== "visible" || Date.now() - last < INTERVAL) return;
-      last = Date.now();
-      router.refresh();
+    let next = Date.now() + SECOND_LOOK;
+    let left = false;
+
+    // The page was just rendered, so only show it again if something changed.
+    updateServer().then((changed) => {
+      if (changed && !left) router.refresh();
+    });
+
+    async function updateIfDue() {
+      if (document.visibilityState !== "visible" || Date.now() < next) return;
+      next = Date.now() + INTERVAL;
+      await updateServer();
+      // Friends may have made picks too, so always show the latest.
+      if (!left) router.refresh();
     }
-    const timer = setInterval(refreshIfDue, 5_000);
-    document.addEventListener("visibilitychange", refreshIfDue);
+    const timer = setInterval(updateIfDue, 5_000);
+    document.addEventListener("visibilitychange", updateIfDue);
     return () => {
+      left = true;
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshIfDue);
+      document.removeEventListener("visibilitychange", updateIfDue);
     };
   }, [router]);
   return null;

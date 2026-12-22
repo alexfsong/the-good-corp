@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { after } from "next/server";
 import { Suspense } from "react";
 import { startOverAction } from "@/app/actions";
 import { Loading, plainButton, Skeleton, Tabs, textLink } from "@/components/ui";
 import { isBroke, openStakeCents } from "@/lib/bets";
 import { getDb } from "@/lib/db";
 import { formatAgo, formatDay, formatMoney, formatTime } from "@/lib/format";
-import { getOddsSource, refreshSport } from "@/lib/odds";
-import { getBoard, getOddsFetchedAt } from "@/lib/queries";
+import { getOddsSource } from "@/lib/odds";
+import { getBoard, getOddsStatus } from "@/lib/queries";
 import { requireViewer } from "@/lib/session";
 import { enabledSports } from "@/lib/sports";
 import { getTimeZone } from "@/lib/time-zone";
@@ -48,13 +47,9 @@ async function Games({ searchParams }: { searchParams: Props["searchParams"] }) 
   const sports = enabledSports();
   const sport = sports.find((s) => s.slug === query.sport) ?? sports[0];
 
-  // The very first visit waits for odds. After that, updates happen behind the scenes.
-  if (await getOddsFetchedAt(db, sport.key)) after(() => refreshSport(sport));
-  else await refreshSport(sport);
-
-  const [games, fetchedAt, openStake] = await Promise.all([
+  const [games, odds, openStake] = await Promise.all([
     getBoard(db, viewer, sport.key, now),
-    getOddsFetchedAt(db, sport.key),
+    getOddsStatus(db, sport.key),
     openStakeCents(db, viewer.id),
   ]);
   const days = Map.groupBy(games, (game) => formatDay(game.startsAt, timeZone, now));
@@ -90,15 +85,15 @@ async function Games({ searchParams }: { searchParams: Props["searchParams"] }) 
 
       <BetSlipProvider bankrollCents={viewer.bankrollCents}>
         {games.length === 0 ? (
-          <NoGames sport={sport.name} hasOdds={fetchedAt !== null} />
+          <NoGames sport={sport.name} {...odds} />
         ) : (
           <div className="grid gap-8">
             {[...days].map(([day, dayGames], index) => (
               <section key={day} aria-label={day}>
                 <div className="mb-3 flex items-baseline justify-between gap-4">
                   <h2 className="text-xl">{day}</h2>
-                  {index === 0 && fetchedAt && (
-                    <p className="text-sm text-soft">Odds from {formatAgo(fetchedAt, now)}</p>
+                  {index === 0 && odds.fetchedAt && (
+                    <p className="text-sm text-soft">Odds from {formatAgo(odds.fetchedAt, now)}</p>
                   )}
                 </div>
                 <div className="grid gap-3 lg:grid-cols-2">
@@ -124,16 +119,33 @@ async function Games({ searchParams }: { searchParams: Props["searchParams"] }) 
   );
 }
 
-function NoGames({ sport, hasOdds }: { sport: string; hasOdds: boolean }) {
+function NoGames({
+  sport,
+  fetchedAt,
+  failed,
+}: {
+  sport: string;
+  fetchedAt: Date | null;
+  failed: boolean;
+}) {
+  // Only the very first visitor sees this, for the second or two the odds take to arrive.
+  if (!fetchedAt && !failed) {
+    return (
+      <div>
+        <p className="mb-3 text-soft">Getting the {sport} odds…</p>
+        <Loading height="h-44" />
+      </div>
+    );
+  }
   return (
     <div className="py-8">
       <h2 className="text-2xl">
-        {hasOdds ? `No ${sport} games to bet on right now` : "Couldn't get the odds"}
+        {failed ? `Couldn't get the ${sport} odds` : `No ${sport} games to bet on right now`}
       </h2>
       <p className="mt-2 max-w-prose text-soft">
-        {hasOdds
-          ? "New games appear about a week ahead, as soon as sportsbooks post odds."
-          : "The odds service isn't answering. This page tries again every few minutes."}
+        {failed
+          ? "The odds service isn't answering. This page tries again every few minutes."
+          : "New games appear about a week ahead, as soon as sportsbooks post odds."}
       </p>
     </div>
   );

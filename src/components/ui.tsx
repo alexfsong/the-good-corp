@@ -11,6 +11,9 @@ const button =
 export const primaryButton = cx(button, "bg-green text-on-green hover:not-disabled:bg-ink hover:not-disabled:text-paper");
 export const plainButton = cx(button, "border border-edge bg-card hover:not-disabled:bg-wash");
 export const textLink = "font-semibold text-green underline decoration-1 underline-offset-3 hover:decoration-2";
+/** Someone's name next to their pick. */
+export const personLink =
+  "text-green underline decoration-green/40 decoration-1 underline-offset-3 hover:decoration-green";
 export const card = "rounded-xl border border-rule bg-card";
 
 export function Brand({ href }: { href: string }) {

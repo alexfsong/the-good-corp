@@ -246,7 +246,7 @@ export function OddsButton({
   line,
   children,
   ...button
-}: Selection & { children: ReactNode; className: string; "aria-label": string }) {
+}: Selection & { children: ReactNode; className: string }) {
   const open = use(SlipContext);
   return (
     <button type="button" onClick={() => open({ game, line })} {...button}>

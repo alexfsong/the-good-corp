@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { after } from "next/server";
 import { Suspense } from "react";
 import { card, cx, Loading, Tabs, textLink } from "@/components/ui";
 import { verdict } from "@/lib/betting/score";
 import { getDb } from "@/lib/db";
 import { formatProfit } from "@/lib/format";
-import { gradeFinishedGames } from "@/lib/odds";
 import { getLeaderboard, type Record } from "@/lib/queries";
 import { requireViewer } from "@/lib/session";
 import { enabledSports } from "@/lib/sports";
@@ -34,7 +32,6 @@ export default function LeaderboardPage({ searchParams }: Props) {
 
 async function Leaderboard({ searchParams }: { searchParams: Props["searchParams"] }) {
   const [viewer, query] = await Promise.all([requireViewer(), searchParams]);
-  after(gradeFinishedGames);
 
   const by = query.by === "profit" ? "profit" : "knowledge";
   const sports = enabledSports();

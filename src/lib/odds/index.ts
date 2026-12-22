@@ -1,5 +1,5 @@
 import { getDb } from "../db";
-import { enabledSports, type Sport } from "../sports";
+import { enabledSports } from "../sports";
 import { sampleSource } from "./sample";
 import type { OddsSource } from "./source";
 import { refreshOdds, refreshScores } from "./sync";
@@ -11,23 +11,20 @@ export function getOddsSource(): OddsSource {
   return key ? theOddsApi(key) : sampleSource();
 }
 
-async function context() {
-  return { db: await getDb(), source: getOddsSource(), sports: enabledSports() };
-}
-
-/** Updates a sport's odds if they're due, then grades anything that has finished. */
-export async function refreshSport(sport: Sport): Promise<void> {
-  const ctx = await context();
-  await refreshOdds(ctx, sport);
-  await refreshScores(ctx);
-}
-
-export async function gradeFinishedGames(): Promise<void> {
-  await refreshScores(await context());
-}
-
-export async function refreshEverything(): Promise<void> {
-  const ctx = await context();
-  await refreshScores(ctx);
-  for (const sport of ctx.sports) await refreshOdds(ctx, sport);
+/**
+ * Fetches odds and grades finished games wherever that's due. Returns false if
+ * nothing was.
+ *
+ * Don't call this while rendering a page. Next also renders pages to prefetch
+ * them, and cuts off network requests as soon as that's done.
+ */
+export async function refreshEverything(): Promise<boolean> {
+  const sports = enabledSports();
+  const context = { db: await getDb(), source: getOddsSource(), sports };
+  let changed = false;
+  for (const sport of sports) {
+    const results = [await refreshScores(context, sport), await refreshOdds(context, sport)];
+    changed ||= results.some((result) => result !== "skipped");
+  }
+  return changed;
 }

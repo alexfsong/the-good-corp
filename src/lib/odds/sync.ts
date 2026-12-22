@@ -19,22 +19,22 @@ const VOID_AFTER = 96 * HOUR;
 
 type Context = { db: Db; source: OddsSource; sports: Sport[]; now?: Date };
 
-/** Refreshes one sport's odds if it's due. Returns whether it fetched anything. */
-export async function refreshOdds(context: Context, sport: Sport): Promise<boolean> {
+/** "skipped" means it wasn't due yet, or someone else is already on it. */
+export type RefreshResult = "updated" | "failed" | "skipped";
+
+/** Refreshes one sport's odds if it's due. */
+export async function refreshOdds(context: Context, sport: Sport): Promise<RefreshResult> {
   return runIfDue(context, `odds:${sport.key}`, shouldFetchOdds, (now) =>
     syncOdds(context, sport, now),
   );
 }
 
-/** Grades any sport that has a finished game with open bets. */
-export async function refreshScores(context: Context): Promise<void> {
-  const now = context.now ?? new Date();
-  for (const sport of context.sports) {
-    if (!(await hasGameToGrade(context.db, sport, now))) continue;
-    await runIfDue(context, `scores:${sport.key}`, shouldFetchScores, (at) =>
-      syncScores(context, sport, at),
-    );
-  }
+/** Grades one sport if it has a finished game with open bets. */
+export async function refreshScores(context: Context, sport: Sport): Promise<RefreshResult> {
+  if (!(await hasGameToGrade(context.db, sport, context.now ?? new Date()))) return "skipped";
+  return runIfDue(context, `scores:${sport.key}`, shouldFetchScores, (now) =>
+    syncScores(context, sport, now),
+  );
 }
 
 async function syncOdds({ db, source }: Context, sport: Sport, now: Date) {
@@ -169,11 +169,11 @@ async function runIfDue(
     now: Date;
   }) => boolean,
   job: (now: Date) => Promise<Credits | null>,
-): Promise<boolean> {
+): Promise<RefreshResult> {
   const [current] = await db.select().from(feed).where(eq(feed.key, key));
   const input = { quota: await readQuota(db), sports: sports.length, now };
-  if (current?.lockedUntil && current.lockedUntil > now) return false;
-  if (!isDue({ ...input, lastFetchedAt: current?.fetchedAt ?? null })) return false;
+  if (current?.lockedUntil && current.lockedUntil > now) return "skipped";
+  if (!isDue({ ...input, lastFetchedAt: current?.fetchedAt ?? null })) return "skipped";
 
   const lockedUntil = new Date(now.getTime() + LOCK_MS);
   const [claimed] = await db
@@ -185,11 +185,11 @@ async function runIfDue(
       setWhere: or(isNull(feed.lockedUntil), lte(feed.lockedUntil, now)),
     })
     .returning();
-  if (!claimed) return false;
+  if (!claimed) return "skipped";
   // Someone may have finished a refresh between our first look and taking the lock.
   if (!isDue({ ...input, lastFetchedAt: claimed.fetchedAt })) {
     await db.update(feed).set({ lockedUntil: null }).where(eq(feed.key, key));
-    return false;
+    return "skipped";
   }
 
   try {
@@ -199,7 +199,7 @@ async function runIfDue(
       .update(feed)
       .set({ fetchedAt: now, lockedUntil: null, error: null })
       .where(eq(feed.key, key));
-    return true;
+    return "updated";
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error(`${key} failed: ${message}`);
@@ -210,7 +210,7 @@ async function runIfDue(
       .update(feed)
       .set({ lockedUntil: new Date(now.getTime() + RETRY_MS), error: message.slice(0, 500) })
       .where(eq(feed.key, key));
-    return false;
+    return "failed";
   }
 }
 

@@ -50,11 +50,11 @@ export function parseTimeZone(value: string | undefined): string {
   }
 }
 
-/** 1:00 PM */
+/** 1:00 PM, with a space that never wraps */
 export function formatTime(date: Date, timeZone: string): string {
   return date
     .toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit" })
-    .replace("\u202f", " ");
+    .replace(/\s/, "\u00a0");
 }
 
 /** Today, Tomorrow, or Sunday, Jan 10 */

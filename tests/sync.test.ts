@@ -23,7 +23,7 @@ beforeEach(async () => {
 });
 
 const odds = (now: Date, sport = nfl) => refreshOdds({ db, source, sports: [nfl], now }, sport);
-const scores = (now: Date) => refreshScores({ db, source, sports: [nfl, nba], now });
+const scores = (now: Date) => refreshScores({ db, source, sports: [nfl, nba], now }, nfl);
 const betChiefs = (now = before) =>
   placeBet(
     db,
@@ -36,7 +36,7 @@ const bankroll = async () => (await db.select().from(player))[0].bankrollCents;
 describe("refreshing odds", () => {
   it("stores games and all three markets, and remembers the credits", async () => {
     source.odds = [chiefsBills()];
-    expect(await odds(before)).toBe(true);
+    expect(await odds(before)).toBe("updated");
     expect(await db.select().from(game)).toHaveLength(1);
     expect(await db.select().from(line)).toHaveLength(6);
     expect((await db.select().from(quota))[0]).toMatchObject({ remaining: 19_000, used: 1_000 });
@@ -45,16 +45,16 @@ describe("refreshing odds", () => {
   it("doesn't pay again until the next refresh is due", async () => {
     source.odds = [chiefsBills()];
     await odds(before);
-    expect(await odds(hoursFrom(before, 0.05))).toBe(false);
+    expect(await odds(hoursFrom(before, 0.05))).toBe("skipped");
     expect(source.oddsCalls).toBe(1);
-    expect(await odds(hoursFrom(before, 2))).toBe(true);
+    expect(await odds(hoursFrom(before, 2))).toBe("updated");
     expect(source.oddsCalls).toBe(2);
   });
 
   it("pays once when many people arrive together", async () => {
     source.odds = [chiefsBills()];
     const ran = await Promise.all(Array.from({ length: 8 }, () => odds(before)));
-    expect(ran.filter(Boolean)).toHaveLength(1);
+    expect(ran.filter((result) => result === "updated")).toHaveLength(1);
     expect(source.oddsCalls).toBe(1);
   });
 
@@ -88,14 +88,14 @@ describe("refreshing odds", () => {
     await odds(before);
     source.error = new OddsApiError("unavailable", "down");
     const later = hoursFrom(before, 2);
-    expect(await odds(later)).toBe(false);
-    expect(await odds(hoursFrom(later, 0.02))).toBe(false);
+    expect(await odds(later)).toBe("failed");
+    expect(await odds(hoursFrom(later, 0.02))).toBe("skipped");
     expect(source.oddsCalls).toBe(2);
     expect(await db.select().from(line)).toHaveLength(6);
     expect((await db.select().from(feed))[0].error).toBe("down");
 
     source.error = null;
-    expect(await odds(hoursFrom(later, 0.1))).toBe(true);
+    expect(await odds(hoursFrom(later, 0.1))).toBe("updated");
     expect((await db.select().from(feed))[0].error).toBeNull();
   });
 
@@ -103,7 +103,7 @@ describe("refreshing odds", () => {
     source.error = new OddsApiError("credits", "out");
     await odds(before);
     source.error = null;
-    expect(await odds(hoursFrom(before, 1))).toBe(false);
+    expect(await odds(hoursFrom(before, 1))).toBe("skipped");
     expect(source.oddsCalls).toBe(1);
   });
 });
@@ -190,7 +190,7 @@ describe("sample games", () => {
     let now = new Date("2027-01-05T15:00:00Z");
     const sample = sampleSource(() => now);
     const context = { db, source: sample, sports: [nfl], now };
-    expect(await refreshOdds(context, nfl)).toBe(true);
+    expect(await refreshOdds(context, nfl)).toBe("updated");
     const games = (await db.select().from(game)).sort((a, b) => +a.startsAt - +b.startsAt);
     expect(games.length).toBeGreaterThan(10);
 
@@ -200,7 +200,7 @@ describe("sample games", () => {
       expect(placed.ok).toBe(true);
     }
     now = hoursFrom(games[0].startsAt, 4);
-    await refreshScores({ ...context, now });
+    expect(await refreshScores({ ...context, now }, nfl)).toBe("updated");
     const first = (await db.select().from(bet).where(eq(bet.gameId, games[0].id)))[0];
     expect(["won", "lost", "push"]).toContain(first.status);
 

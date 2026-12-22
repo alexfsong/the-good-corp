@@ -1,12 +1,10 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { after } from "next/server";
 import { Suspense } from "react";
 import { acceptRequestAction, requestFriendAction } from "@/app/actions";
 import { cx, Loading, primaryButton, Skeleton } from "@/components/ui";
 import { getDb } from "@/lib/db";
 import { findByUsername, getFriendStatus, type FriendStatus, type Person } from "@/lib/friends";
-import { gradeFinishedGames } from "@/lib/odds";
 import { requireViewer } from "@/lib/session";
 import { getTimeZone } from "@/lib/time-zone";
 import { Profile } from "../../profile";
@@ -42,7 +40,6 @@ async function PersonProfile({ params }: { params: Props["params"] }) {
   const person = await findByUsername(db, decodeURIComponent(username));
   if (!person) notFound();
   if (person.id === viewer.id) redirect("/you");
-  after(gradeFinishedGames);
 
   const status = await getFriendStatus(db, viewer.id, person.id);
   return (

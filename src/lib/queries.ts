@@ -91,13 +91,13 @@ export async function getBoard(
     .filter((g) => g.lines.length > 0 || g.yours.length > 0 || g.friends.length > 0);
 }
 
-/** When this sport's odds last came in. Null means never. */
-export async function getOddsFetchedAt(db: Db, sportKey: string): Promise<Date | null> {
-  const [row] = await db
-    .select({ fetchedAt: feed.fetchedAt })
-    .from(feed)
-    .where(eq(feed.key, `odds:${sportKey}`));
-  return row?.fetchedAt ?? null;
+/** When this sport's odds last came in, and whether the latest try failed. */
+export async function getOddsStatus(
+  db: Db,
+  sportKey: string,
+): Promise<{ fetchedAt: Date | null; failed: boolean }> {
+  const [row] = await db.select().from(feed).where(eq(feed.key, `odds:${sportKey}`));
+  return { fetchedAt: row?.fetchedAt ?? null, failed: Boolean(row?.error) };
 }
 
 export type PickWithGame = Pick & {

@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { after } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { acceptRequestAction, removeFriendAction } from "@/app/actions";
 import { PickList } from "@/components/pick-row";
 import { card, cx, Loading, plainButton, primaryButton } from "@/components/ui";
 import { getDb } from "@/lib/db";
 import { listFriends, listRequests, type Person } from "@/lib/friends";
-import { gradeFinishedGames } from "@/lib/odds";
 import { getPicks } from "@/lib/queries";
 import { requireViewer } from "@/lib/session";
 import { getTimeZone } from "@/lib/time-zone";
@@ -19,7 +17,12 @@ export const metadata: Metadata = { title: "Friends" };
 export default function FriendsPage() {
   return (
     <>
-      <h1 className="text-4xl">Friends</h1>
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-4xl">Friends</h1>
+        <a href="#invite" className={plainButton}>
+          Invite
+        </a>
+      </div>
       <Suspense
         fallback={
           <div className="mt-6">
@@ -37,15 +40,14 @@ async function Friends() {
   const [viewer, timeZone] = await Promise.all([requireViewer(), getTimeZone()]);
   const now = new Date();
   const db = await getDb();
-  after(gradeFinishedGames);
   const [friends, requests] = await Promise.all([
     listFriends(db, viewer.id),
     listRequests(db, viewer.id),
   ]);
-  const picks = await getPicks(db, friends.map((f) => f.id), { limit: 40 });
+  const picks = await getPicks(db, friends.map((f) => f.id), { limit: 20 });
 
   const invite = (
-    <Section title={friends.length ? "Invite more friends" : "Get your friends in here"}>
+    <Section id="invite" title={friends.length ? "Invite more friends" : "Get your friends in here"}>
       <p className="mb-4 max-w-prose text-soft">
         Anyone who joins with your link becomes your friend, and you&apos;ll see each other&apos;s
         picks.
@@ -97,11 +99,8 @@ async function Friends() {
           <PeopleList people={friends}>
             {(person) => (
               <details className="relative">
-                <summary
-                  aria-label={`Options for ${person.username}`}
-                  className="flex min-h-11 list-none items-center rounded-lg px-3 font-semibold text-soft hover:bg-wash"
-                >
-                  Remove
+                <summary className="flex min-h-11 list-none items-center rounded-lg px-3 font-semibold text-soft hover:bg-wash">
+                  Remove<span className="sr-only"> {person.username}</span>
                 </summary>
                 <form
                   action={removeFriendAction.bind(null, person.id)}
@@ -143,9 +142,9 @@ async function Friends() {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
-    <section>
+    <section id={id}>
       <h2 className="mb-3 text-xl">{title}</h2>
       {children}
     </section>

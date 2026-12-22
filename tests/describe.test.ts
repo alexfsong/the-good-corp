@@ -95,7 +95,7 @@ describe("formatting", () => {
     expect(formatDay(game, "America/New_York", now)).toBe("Tomorrow");
     expect(formatDay(game, "Europe/London", now)).toBe("Today");
     expect(formatDay(new Date("2027-01-17T18:00:00Z"), "America/New_York", now)).toBe("Sunday, Jan 17");
-    expect(formatTime(game, "America/New_York")).toBe("1:00 PM");
+    expect(formatTime(game, "America/New_York")).toBe("1:00\u00a0PM");
     // The night the clocks go forward.
     const spring = new Date("2027-03-14T04:30:00Z");
     expect(formatDay(new Date("2027-03-14T17:00:00Z"), "America/New_York", spring)).toBe("Tomorrow");

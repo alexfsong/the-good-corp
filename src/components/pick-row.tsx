@@ -3,7 +3,7 @@ import { payoutCents, profitCents } from "@/lib/betting/odds";
 import { describeGame, describePick, describeScore } from "@/lib/describe";
 import { formatDate, formatDay, formatMoney, formatPrice, formatTime } from "@/lib/format";
 import type { PickWithGame } from "@/lib/queries";
-import { cx } from "./ui";
+import { cx, personLink } from "./ui";
 
 type Props = { pick: PickWithGame; timeZone: string; now: Date; showPerson?: boolean };
 
@@ -30,7 +30,7 @@ function PickRow({ pick, timeZone, now, showPerson }: Props) {
         <p className="font-bold">
           {showPerson && (
             <>
-              <Link href={`/u/${pick.person.username}`} className="text-green hover:underline">
+              <Link href={`/u/${pick.person.username}`} className={personLink}>
                 {pick.person.username}
               </Link>{" "}
             </>

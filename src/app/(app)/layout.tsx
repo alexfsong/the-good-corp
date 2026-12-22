@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { AutoRefresh, TimeZone } from "@/components/live";
+import { LiveUpdates, TimeZone } from "@/components/live";
 import { Nav, NavLinks } from "@/components/nav";
 import { Brand } from "@/components/ui";
 import { formatMoney } from "@/lib/format";
@@ -28,7 +28,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <Suspense fallback={<NavLinks placement="bottom" />}>
         <Nav placement="bottom" />
       </Suspense>
-      <AutoRefresh />
+      <LiveUpdates />
       <Suspense>
         <ViewerTimeZone />
       </Suspense>

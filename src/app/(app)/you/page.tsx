@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import { after } from "next/server";
 import { Suspense } from "react";
 import { Loading, Skeleton } from "@/components/ui";
-import { gradeFinishedGames } from "@/lib/odds";
 import { requireViewer } from "@/lib/session";
 import { getTimeZone } from "@/lib/time-zone";
 import { Profile } from "../profile";
@@ -27,7 +25,6 @@ export default function YouPage() {
 
 async function You() {
   const [viewer, timeZone] = await Promise.all([requireViewer(), getTimeZone()]);
-  after(gradeFinishedGames);
   return (
     <>
       <div className="flex items-center justify-between gap-4">
