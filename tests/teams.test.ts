@@ -7,6 +7,10 @@ describe("team names", () => {
     expect(splitTeam("Kansas City Chiefs")).toEqual({ place: "Kansas City", nickname: "Chiefs" });
     expect(splitTeam("Portland Trail Blazers")).toEqual({ place: "Portland", nickname: "Trail Blazers" });
     expect(splitTeam("Alabama Crimson Tide")).toEqual({ place: "Alabama", nickname: "Crimson Tide" });
+    // The odds service spells this one both ways.
+    for (const nickname of ["Ragin' Cajuns", "Ragin Cajuns"]) {
+      expect(splitTeam(`Louisiana ${nickname}`)).toEqual({ place: "Louisiana", nickname });
+    }
     expect(splitTeam("Arsenal")).toEqual({ place: "", nickname: "Arsenal" });
   });
 

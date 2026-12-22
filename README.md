@@ -78,4 +78,6 @@ npm run lint
 npm run db:generate  # after changing src/lib/db/schema.ts
 ```
 
+In a Claude Code cloud session, the saved odds key is added to requests on their way out, so the app never sees it. For real odds there, start it with `ODDS_API_KEY=proxy-injected NODE_USE_ENV_PROXY=1 npm run dev`.
+
 The app's name lives in `src/lib/brand.ts`.

@@ -11,7 +11,7 @@ const LONG_NICKNAMES = [
   "Scarlet Knights", "Sun Devils", "Golden Bears", "Mean Green", "Green Wave",
   "Golden Eagles", "Golden Hurricane", "Black Knights", "Rainbow Warriors",
   "Runnin' Rebels", "Big Red", "Big Green", "Blue Raiders",
-  "Thundering Herd", "Ragin' Cajuns", "Red Wolves", "Golden Flashes", "Red Foxes",
+  "Thundering Herd", "Ragin' Cajuns", "Ragin Cajuns", "Red Wolves", "Golden Flashes", "Red Foxes",
   "Golden Panthers", "Fightin' Blue Hens", "Blue Hens", "Fighting Illini",
   "Red Storm", "Blue Demons", "Golden Griffins", "Purple Eagles", "Great Danes",
   "River Hawks", "Black Bears", "Purple Aces", "Screaming Eagles", "Golden Grizzlies",
