@@ -30,19 +30,22 @@ The app spaces out its updates so your monthly credits last until they reset. Mo
 
 Choose sports with `SPORTS` in the same file. Updates run while someone has the app open, plus once a day.
 
-## Put it online
+## Where it runs
 
-It's set up for [Vercel](https://vercel.com) with a Postgres database. Vercel's free plan is for [non-commercial use](https://vercel.com/legal/terms), which fits trying it with friends. A business needs a paid plan.
+https://the-good-corp.vercel.app, on [Vercel](https://vercel.com) with a [Neon](https://neon.com) Postgres database. Every push to the default branch updates the database, then the site.
 
-1. Import this repository in Vercel.
-2. In the project's Storage tab, create a Neon Postgres database and connect it. That sets `DATABASE_URL`.
-3. In Settings, under Environment Variables, add:
-   - `ODDS_API_KEY`: your key
-   - `BETTER_AUTH_SECRET`: a long random string that signs logins (`openssl rand -base64 32` makes one)
-   - `CRON_SECRET`: another random string, for the daily update
-4. Deploy. Every deploy updates the database first.
+Settings are in the Vercel project, under Environment Variables. They're set for Production only, so test deployments can't touch real accounts, and changes apply from the next deploy.
 
-Logins work on your Vercel address or your own domain. If you use a second domain, put its full address in `BETTER_AUTH_URL`.
+| Name | What it does |
+|---|---|
+| `ODDS_API_KEY` | Turns on real odds. Without it the games are made up |
+| `DATABASE_URL`, `DATABASE_URL_UNPOOLED` | The database, through Neon's connection pool and directly |
+| `BETTER_AUTH_SECRET` | Signs logins. Changing it logs everyone out |
+| `CRON_SECRET` | Lets Vercel run the daily update |
+
+Logins work on the Vercel address or your own domain. If you use a second domain, put its full address in `BETTER_AUTH_URL`.
+
+Vercel's free plan is for [non-commercial use](https://vercel.com/legal/terms), which fits trying it with friends. A business needs a paid plan.
 
 ## How it plays
 
