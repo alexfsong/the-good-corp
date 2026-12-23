@@ -4,8 +4,6 @@ import {
   createContext,
   use,
   useCallback,
-  useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   useTransition,
@@ -13,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { placeBetAction } from "@/app/actions";
+import { AmountField, SlipDialog, Toast, useToast } from "@/components/slip";
 import { cx, plainButton, primaryButton } from "@/components/ui";
 import { profitCents } from "@/lib/betting/odds";
 import type { Line } from "@/lib/betting/types";
@@ -30,7 +29,7 @@ export type SlipGame = {
 
 type Selection = { game: SlipGame; line: Line };
 
-const QUICK_STAKES = [10, 25, 50, 100];
+const QUICK_STAKES = [10, 25, 50, 100].map((value) => ({ name: `$${value}`, value }));
 
 const PROBLEMS = {
   stake: "Enter a whole number of dollars, at least $1.",
@@ -54,28 +53,19 @@ export function BetSlipProvider({
   const [stake, setStake] = useState("25");
   const [problem, setProblem] = useState<string | null>(null);
   const [moved, setMoved] = useState(false);
-  const [placed, setPlaced] = useState("");
+  const [toast, setToast] = useToast();
   const [pending, startTransition] = useTransition();
 
-  const open = useCallback((next: Selection) => {
-    setSelection(next);
-    setProblem(null);
-    setMoved(false);
-    setPlaced("");
-    dialog.current?.showModal();
-  }, []);
-
-  // Pages stay mounted after you leave them, so close the slip on the way out.
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    return () => element?.close();
-  }, []);
-
-  useEffect(() => {
-    if (!placed) return;
-    const timer = setTimeout(() => setPlaced(""), 6_000);
-    return () => clearTimeout(timer);
-  }, [placed]);
+  const open = useCallback(
+    (next: Selection) => {
+      setSelection(next);
+      setProblem(null);
+      setMoved(false);
+      setToast("");
+      dialog.current?.showModal();
+    },
+    [setToast],
+  );
 
   const stakeCents = /^\d+$/.test(stake) ? Number(stake) * 100 : 0;
   const tooMuch = stakeCents > bankrollCents;
@@ -101,7 +91,7 @@ export function BetSlipProvider({
         setProblem("Couldn't reach the server. Check your connection and try again.");
       } else if (result.ok) {
         dialog.current?.close();
-        setPlaced(
+        setToast(
           `You're in: ${describePick(line, game)}, ${formatMoney(stakeCents)} to win ${formatMoney(profitCents(stakeCents, line.price))}.`,
         );
       } else if (result.reason === "moved") {
@@ -119,24 +109,9 @@ export function BetSlipProvider({
     <SlipContext value={open}>
       {children}
 
-      <div
-        role="status"
-        className="pointer-events-none fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-md md:bottom-6"
-      >
-        {placed && (
-          <p className="rounded-xl bg-green px-4 py-3 font-semibold text-on-green shadow-lg">{placed}</p>
-        )}
-      </div>
+      <Toast message={toast} />
 
-      <dialog
-        ref={dialog}
-        aria-labelledby="slip-title"
-        onClick={(event) => {
-          // A click on the dialog itself is a click on the backdrop.
-          if (event.target === event.currentTarget) event.currentTarget.close();
-        }}
-        className="m-0 mt-auto w-full max-w-none rounded-t-2xl bg-card p-0 text-ink sm:m-auto sm:max-w-md sm:rounded-2xl"
-      >
+      <SlipDialog ref={dialog} labelledBy="slip-title">
         {selection && (
           <form onSubmit={submit} className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
             <div className="flex items-start justify-between gap-4">
@@ -158,55 +133,23 @@ export function BetSlipProvider({
             )}
 
             <p className="mt-4">
-              {winCondition(selection.line, selection.game)} The odds give that about a{" "}
-              {formatPercent(selection.line.fairProb)} chance.
+              {winCondition(selection.line, selection.game)} The odds put that at about{" "}
+              {formatPercent(selection.line.fairProb)}.
             </p>
 
-            <label htmlFor="slip-stake" className="mt-5 mb-1.5 block font-semibold">
-              How much?
-            </label>
-            <div className="flex items-center rounded-lg border border-edge bg-paper focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-green">
-              <span aria-hidden className="pl-3 text-xl font-bold text-soft">
-                $
-              </span>
-              <input
-                id="slip-stake"
-                value={stake}
-                onChange={(event) => {
-                  setStake(event.target.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, 9));
-                  setProblem(null);
-                }}
-                inputMode="numeric"
-                autoComplete="off"
-                aria-describedby="slip-bankroll"
-                className="h-13 w-full min-w-0 bg-transparent px-1.5 text-xl font-bold outline-none"
-              />
-              <span id="slip-bankroll" className="shrink-0 pr-3 text-sm text-soft">
-                of {formatMoney(bankrollCents)}
-              </span>
-            </div>
-            <div className="mt-2 grid grid-cols-4 gap-2">
-              {QUICK_STAKES.map((amount) => (
-                <button
-                  key={amount}
-                  type="button"
-                  disabled={amount * 100 > bankrollCents}
-                  aria-pressed={stake === String(amount)}
-                  onClick={() => {
-                    setStake(String(amount));
-                    setProblem(null);
-                  }}
-                  className={cx(
-                    "min-h-11 rounded-lg border font-semibold disabled:opacity-40",
-                    stake === String(amount)
-                      ? "border-green bg-wash"
-                      : "border-edge hover:not-disabled:bg-wash",
-                  )}
-                >
-                  ${amount}
-                </button>
-              ))}
-            </div>
+            <AmountField
+              id="slip-stake"
+              label="How much?"
+              isMoney
+              max={bankrollCents / 100}
+              available={formatMoney(bankrollCents)}
+              choices={QUICK_STAKES}
+              value={stake}
+              onChange={(value) => {
+                setStake(value);
+                setProblem(null);
+              }}
+            />
 
             {problem && (
               <p role="alert" className="mt-4 rounded-lg bg-red-wash px-3 py-2.5 font-medium text-red">
@@ -235,7 +178,7 @@ export function BetSlipProvider({
             <p className="mt-3 text-center text-sm text-soft">Bets are final once you place them.</p>
           </form>
         )}
-      </dialog>
+      </SlipDialog>
     </SlipContext>
   );
 }

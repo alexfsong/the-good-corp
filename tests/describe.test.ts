@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { gradeBet } from "@/lib/betting/grade";
+import type { ShareSide } from "@/lib/betting/shares";
 import type { Market, Side } from "@/lib/betting/types";
-import { describePick, winCondition } from "@/lib/describe";
+import { describePick, describeShares, shareCondition, winCondition } from "@/lib/describe";
 import {
   formatAgo,
   formatDay,
+  formatDeadline,
   formatMoney,
   formatPrice,
   formatProfit,
+  formatShares,
   formatSpread,
   formatTime,
   parseTimeZone,
@@ -76,6 +79,25 @@ describe("describing picks", () => {
   });
 });
 
+describe("describing shares", () => {
+  const superBowl = { prize: "the Super Bowl", sport: "americanfootball_nfl" };
+  const collegeTitle = { prize: "the college football title", sport: "americanfootball_ncaaf" };
+  const election = { prize: "the 2028 election" };
+
+  it("names them, and explains what pays", () => {
+    const cases: [ShareSide, string, typeof election, string, string][] = [
+      ["yes", "San Francisco 49ers", superBowl, "49ers to win the Super Bowl", "the 49ers win the Super Bowl"],
+      ["no", "Buffalo Bills", superBowl, "Bills not to win the Super Bowl", "the Bills don't win the Super Bowl"],
+      ["yes", "Georgia Bulldogs", collegeTitle, "Georgia to win the college football title", "Georgia wins the college football title"],
+      ["no", "Candidate A", election, "Candidate A not to win the 2028 election", "Candidate A doesn't win the 2028 election"],
+    ];
+    for (const [side, name, question, title, condition] of cases) {
+      expect(describeShares(side, { name, question })).toBe(title);
+      expect(shareCondition(side, { name, question })).toBe(condition);
+    }
+  });
+});
+
 describe("formatting", () => {
   it("writes money and odds", () => {
     expect(formatMoney(100_000)).toBe("$1,000");
@@ -99,6 +121,19 @@ describe("formatting", () => {
     // The night the clocks go forward.
     const spring = new Date("2027-03-14T04:30:00Z");
     expect(formatDay(new Date("2027-03-14T17:00:00Z"), "America/New_York", spring)).toBe("Tomorrow");
+  });
+
+  it("gives a deadline's year only when it's far off", () => {
+    const now = new Date("2026-12-23T18:00:00Z");
+    // 11 PM UTC on the 14th is already the 15th in Tokyo.
+    const superBowl = new Date("2027-02-14T23:00:00Z");
+    expect(formatDeadline(superBowl, "America/New_York", now)).toBe("Feb 14");
+    expect(formatDeadline(superBowl, "Asia/Tokyo", now)).toBe("Feb 15");
+    expect(formatDeadline(new Date("2028-11-07T11:00:00Z"), "America/New_York", now)).toBe("Nov 7, 2028");
+  });
+
+  it("counts shares", () => {
+    expect([1, 2, 1250].map(formatShares)).toEqual(["1 share", "2 shares", "1,250 shares"]);
   });
 
   it("falls back when the time zone cookie is nonsense", () => {

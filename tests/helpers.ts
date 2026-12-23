@@ -7,8 +7,15 @@ import { openLocalDb } from "@/lib/db/local";
 import * as schema from "@/lib/db/schema";
 import { player, user } from "@/lib/db/schema";
 import { STARTING_BANKROLL_CENTS } from "@/lib/bets";
+import { decimalToAmerican } from "@/lib/betting/odds";
 import type { Bookmaker } from "@/lib/odds/consensus";
-import type { Credits, OddsEvent, OddsSource, ScoreEvent } from "@/lib/odds/source";
+import type {
+  Credits,
+  OddsEvent,
+  OddsSource,
+  OutrightEvent,
+  ScoreEvent,
+} from "@/lib/odds/source";
 
 export const NFL = "americanfootball_nfl";
 export const START = new Date("2027-01-10T18:00:00Z");
@@ -25,7 +32,7 @@ export async function testDb(): Promise<Db> {
     ? openServer(process.env.TEST_DATABASE_URL)
     : openLocalDb();
   const db = await shared;
-  await db.execute(sql`truncate "user", "game", "feed", "quota" cascade`);
+  await db.execute(sql`truncate "user", "game", "question", "feed", "quota" cascade`);
   return db;
 }
 
@@ -89,15 +96,27 @@ export function chiefsBills(overrides: Partial<OddsEvent> = {}): OddsEvent {
   return { id: "g1", ...teams, startsAt: START, bookmakers: [bookmaker(teams)], ...overrides };
 }
 
+/** Two bookmakers offering these chances, with no cut taken. */
+export function outrights(chances: { [name: string]: number }, startsAt = START): OutrightEvent {
+  const outcomes = Object.entries(chances).map(([name, chance]) => ({
+    name,
+    price: decimalToAmerican(1 / chance),
+  }));
+  const markets = [{ key: "outrights", outcomes }];
+  return { startsAt, bookmakers: [{ key: "one", markets }, { key: "two", markets }] };
+}
+
 /** An odds source the test controls. */
 export class FakeSource implements OddsSource {
   readonly isSample = false;
   odds: OddsEvent[] = [];
   scores: ScoreEvent[] = [];
+  outrights: OutrightEvent[] = [];
   credits: Credits | null = { remaining: 19_000, used: 1_000 };
   error: Error | null = null;
   oddsCalls = 0;
   scoreCalls = 0;
+  outrightCalls = 0;
 
   async fetchOdds() {
     this.oddsCalls++;
@@ -109,6 +128,12 @@ export class FakeSource implements OddsSource {
     this.scoreCalls++;
     if (this.error) throw this.error;
     return { events: this.scores, credits: this.credits };
+  }
+
+  async fetchOutrights() {
+    this.outrightCalls++;
+    if (this.error) throw this.error;
+    return { events: this.outrights, credits: this.credits };
   }
 
   finish(event: OddsEvent, homeScore: number, awayScore: number) {

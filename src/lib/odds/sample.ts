@@ -1,9 +1,10 @@
+import { decimalToAmerican } from "../betting/odds";
 import type { Bookmaker } from "./consensus";
 import type { OddsEvent, OddsSource } from "./source";
 
 /**
- * Made-up games so the app runs before anyone has an odds key. Teams are real,
- * but the matchups, prices and results are invented. The app labels them.
+ * Made-up games and markets so the app runs before anyone has an odds key. Teams
+ * are real, but the matchups, prices and results are invented. The app labels them.
  */
 export const SAMPLE_PREFIX = "sample-";
 
@@ -42,6 +43,26 @@ const MATCHUPS: Record<string, Matchup[]> = {
   ],
 };
 
+/** Who's in each question, favorites first. */
+const CONTENDERS: Record<string, string[]> = {
+  americanfootball_nfl_super_bowl_winner: [
+    "Kansas City Chiefs", "Philadelphia Eagles", "Buffalo Bills", "Detroit Lions",
+    "Green Bay Packers", "Los Angeles Rams", "Dallas Cowboys", "New York Jets",
+  ],
+  basketball_nba_championship_winner: [
+    "Boston Celtics", "New York Knicks", "Denver Nuggets", "Los Angeles Lakers",
+    "Golden State Warriors", "Portland Trail Blazers", "Chicago Bulls",
+  ],
+  americanfootball_ncaaf_championship_winner: [
+    "Ohio State Buckeyes", "Georgia Bulldogs", "Texas Longhorns", "Alabama Crimson Tide",
+    "Michigan Wolverines", "Notre Dame Fighting Irish",
+  ],
+  // Real names would read like a real forecast.
+  politics_us_presidential_election_winner: [
+    "Candidate A", "Candidate B", "Candidate C", "Candidate D", "Candidate E", "Candidate F",
+  ],
+};
+
 export function sampleSource(clock: () => Date = () => new Date()): OddsSource {
   return {
     isSample: true,
@@ -66,7 +87,34 @@ export function sampleSource(clock: () => Date = () => new Date()): OddsSource {
       });
       return { events, credits: null };
     },
+
+    async fetchOutrights(key) {
+      const now = clock();
+      return { events: [{ startsAt: now, bookmakers: outrightBooks(key, now) }], credits: null };
+    },
   };
+}
+
+/** Each contender gets about two thirds of the chance of the one before, moving a little every day. */
+function outrightBooks(key: string, now: Date): Bookmaker[] {
+  const random = seeded(key + now.toISOString().slice(0, 10));
+  const weights = (CONTENDERS[key] ?? []).map((name, place) => ({
+    name,
+    weight: 0.68 ** place * (0.85 + random() * 0.3),
+  }));
+  const total = weights.reduce((sum, { weight }) => sum + weight, 0);
+  return [1.15, 1.2, 1.25].map((cut, i) => ({
+    key: `sample_book_${i}`,
+    markets: [
+      {
+        key: "outrights",
+        outcomes: weights.map(({ name, weight }) => ({
+          name,
+          price: decimalToAmerican(total / (weight * cut)),
+        })),
+      },
+    ],
+  }));
 }
 
 /** The same games every time for a given day, from three days back to four days ahead. */

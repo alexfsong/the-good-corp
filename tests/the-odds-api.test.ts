@@ -91,6 +91,33 @@ describe("The Odds API client", () => {
     });
   });
 
+  it("asks ten bookmakers who'll win it all, which costs one credit", async () => {
+    // Season-long markets have no teams of their own.
+    const [event] = oddsBody;
+    const market = {
+      key: "outrights",
+      outcomes: [
+        { name: "Dallas Cowboys", price: 900 },
+        { name: "Tampa Bay Buccaneers", price: -120 },
+      ],
+    };
+    const body = [
+      { ...event, home_team: null, away_team: null, bookmakers: [{ key: "fanduel", markets: [market] }] },
+    ];
+    const { api, calls } = respond(body, {
+      headers: { "x-requests-remaining": "496", "x-requests-used": "4" },
+    });
+    const { events, credits } = await api.fetchOutrights("americanfootball_nfl_super_bowl_winner");
+    expect(calls[0].url.pathname).toBe("/v4/sports/americanfootball_nfl_super_bowl_winner/odds");
+    const { bookmakers, ...params } = Object.fromEntries(calls[0].url.searchParams);
+    expect(params).toEqual({ markets: "outrights", oddsFormat: "american", dateFormat: "iso" });
+    expect(new Set(bookmakers.split(",")).size).toBe(10);
+    expect(credits).toEqual({ remaining: 496, used: 4 });
+    expect(events).toEqual([
+      { startsAt: new Date("2027-01-10T18:00:00Z"), bookmakers: [{ key: "fanduel", markets: [market] }] },
+    ]);
+  });
+
   it("reads finished and upcoming scores", async () => {
     const { api, calls } = respond(scoresBody);
     const { events, credits } = await api.fetchScores("basketball_nba");
@@ -118,7 +145,8 @@ describe("The Odds API client", () => {
     const { api, calls } = respond([]);
     await api.fetchOdds("americanfootball_nfl");
     await api.fetchScores("americanfootball_nfl");
-    expect(calls).toHaveLength(2);
+    await api.fetchOutrights("americanfootball_nfl_super_bowl_winner");
+    expect(calls).toHaveLength(3);
     for (const { url, headers } of calls) {
       expect(headers.get("x-api-key")).toBe("secret-key");
       expect(url.href).not.toContain("secret-key");

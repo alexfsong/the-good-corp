@@ -18,13 +18,21 @@ export type ScoreEvent = {
   scores: Record<string, number> | null;
 };
 
+/** Who could win something, such as the Super Bowl. */
+export type OutrightEvent = {
+  /** When it's decided, though the provider sometimes gives the next game instead. */
+  startsAt: Date;
+  bookmakers: Bookmaker[];
+};
+
 export type Credits = { remaining: number; used: number };
 
 export interface OddsSource {
-  /** True for made-up games, which the app labels as samples. */
+  /** True for made-up games and markets, which the app labels. */
   readonly isSample: boolean;
   fetchOdds(sportKey: string): Promise<{ events: OddsEvent[]; credits: Credits | null }>;
   fetchScores(sportKey: string): Promise<{ events: ScoreEvent[]; credits: Credits | null }>;
+  fetchOutrights(key: string): Promise<{ events: OutrightEvent[]; credits: Credits | null }>;
 }
 
 /**

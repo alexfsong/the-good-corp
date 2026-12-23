@@ -71,7 +71,7 @@ async function Leaderboard({ searchParams }: { searchParams: Props["searchParams
       <p className="max-w-prose text-soft">
         {by === "knowledge"
           ? "A score of 50 means your picks won as often as the odds predicted. Win more than that and it climbs. Bet size doesn't matter."
-          : "Paper money won or lost on finished picks. Starting over doesn't reset it."}
+          : `Paper money won or lost on finished picks${sport ? "" : ", and on shares sold or paid out"}. Starting over doesn't reset it.`}
       </p>
 
       <ol className={cx(card, "divide-y divide-rule overflow-hidden")}>
@@ -90,7 +90,9 @@ async function Leaderboard({ searchParams }: { searchParams: Props["searchParams
                   {person.username}
                   {isViewer && <span className="font-normal text-soft"> (you)</span>}
                 </Link>
-                <p className="text-sm text-soft">{describeRecord(record, by)}</p>
+                <p className="text-sm text-soft">
+                  {record.graded === 0 && rank !== null ? "All from shares" : describeRecord(record, by)}
+                </p>
               </div>
               {rank !== null && (
                 <p

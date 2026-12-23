@@ -23,6 +23,11 @@ const LINKS = [
     ),
   },
   {
+    href: "/markets",
+    name: "Markets",
+    icon: icon(<path d="M3 17l6-6 4 4 8-8.5M15 6h6v6" />),
+  },
+  {
     href: "/friends",
     name: "Friends",
     icon: icon(
@@ -71,7 +76,7 @@ export function NavLinks({
           : "fixed inset-x-0 bottom-0 z-10 border-t border-rule bg-card pb-[env(safe-area-inset-bottom)] md:hidden"
       }
     >
-      <ul className={top ? "flex gap-1" : "grid grid-cols-4"}>
+      <ul className={top ? "flex gap-1" : "grid grid-cols-5"}>
         {LINKS.map((link) => {
           const active = current === link.href;
           return (

@@ -1,44 +1,91 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { payoutCents, profitCents } from "@/lib/betting/odds";
-import { describeGame, describePick, describeScore } from "@/lib/describe";
-import { formatDate, formatDay, formatMoney, formatPrice, formatTime } from "@/lib/format";
-import type { PickWithGame } from "@/lib/queries";
+import { shareWorthCents } from "@/lib/betting/shares";
+import { describeGame, describePick, describeScore, describeShares } from "@/lib/describe";
+import {
+  formatCents,
+  formatDate,
+  formatDay,
+  formatMoney,
+  formatPrice,
+  formatProfit,
+  formatShares,
+  formatTime,
+} from "@/lib/format";
+import type { Person } from "@/lib/friends";
+import type { PickWithGame, Shares } from "@/lib/queries";
 import { cx, personLink } from "./ui";
 
-type Props = { pick: PickWithGame; timeZone: string; now: Date; showPerson?: boolean };
+type Result = { amount: string; note: string; tone?: "good" | "bad" };
 
+/** Bets on games, shares in markets, or both. */
 export function PickList({
   picks,
   label,
-  ...row
-}: { picks: PickWithGame[]; label: string } & Omit<Props, "pick">) {
+  timeZone,
+  now,
+  showPerson,
+}: {
+  picks: (PickWithGame | Shares)[];
+  label: string;
+  timeZone: string;
+  now: Date;
+  showPerson?: boolean;
+}) {
   return (
     <ul aria-label={label} className="divide-y divide-rule rounded-xl border border-rule bg-card">
-      {picks.map((pick) => (
-        <PickRow key={pick.id} pick={pick} {...row} />
-      ))}
+      {picks.map((pick) =>
+        "game" in pick ? (
+          <Row
+            key={pick.id}
+            person={showPerson && pick.person}
+            result={outcome(pick)}
+            detail={gameLine(pick, timeZone, now)}
+          >
+            {describePick(pick, pick.game)}{" "}
+            <span className="font-normal text-soft">{formatPrice(pick.price)}</span>
+          </Row>
+        ) : (
+          <Row
+            key={`${pick.person.id} ${pick.outcomeId} ${pick.side}`}
+            person={showPerson && pick.person}
+            result={sharesResult(pick)}
+            detail={sharesLine(pick, timeZone)}
+          >
+            {describeShares(pick.side, pick)}
+          </Row>
+        ),
+      )}
     </ul>
   );
 }
 
-function PickRow({ pick, timeZone, now, showPerson }: Props) {
-  const { game } = pick;
-  const { amount, note, tone } = outcome(pick);
+function Row({
+  person,
+  result: { amount, note, tone },
+  detail,
+  children,
+}: {
+  person?: Person | false;
+  result: Result;
+  detail: string;
+  children: ReactNode;
+}) {
   return (
     <li className="flex items-start justify-between gap-4 px-4 py-3">
       <div className="min-w-0">
         <p className="font-bold">
-          {showPerson && (
+          {person && (
             <>
-              <Link href={`/u/${pick.person.username}`} className={personLink}>
-                {pick.person.username}
+              <Link href={`/u/${person.username}`} className={personLink}>
+                {person.username}
               </Link>{" "}
             </>
           )}
-          {describePick(pick, game)}{" "}
-          <span className="font-normal text-soft">{formatPrice(pick.price)}</span>
+          {children}
         </p>
-        <p className="mt-0.5 text-sm text-soft">{gameLine(pick, timeZone, now)}</p>
+        <p className="mt-0.5 text-sm text-soft">{detail}</p>
       </div>
       <div className="shrink-0 text-right">
         <p
@@ -65,11 +112,27 @@ function gameLine({ game }: PickWithGame, timeZone: string, now: Date): string {
   return `${describeGame(game)}, ${day} ${formatTime(game.startsAt, timeZone)}`;
 }
 
-function outcome({ status, stakeCents, price }: PickWithGame): {
-  amount: string;
-  note: string;
-  tone?: "good" | "bad";
-} {
+const ENDINGS = { sold: "Sold", paid: "Paid out", void: "Called off" };
+
+function sharesLine({ shares, costCents, closedAt, ending }: Shares, timeZone: string): string {
+  if (closedAt && ending) return `${ENDINGS[ending]}, ${formatDate(closedAt, timeZone)}`;
+  return `${formatShares(shares)} at ${formatCents(Math.round(costCents / shares))}`;
+}
+
+function sharesResult(item: Shares): Result {
+  const { side, shares, chance, costCents, profitCents: made, ending } = item;
+  if (!ending) {
+    const worth = shares * shareWorthCents(side, chance);
+    const gain = worth - costCents;
+    return { amount: formatMoney(worth), note: `${formatProfit(gain)} so far` };
+  }
+  if (made === 0) return { amount: ending === "void" ? "Money back" : "Broke even", note: "" };
+  return made > 0
+    ? { amount: `${ending === "sold" ? "Made" : "Won"} ${formatMoney(made)}`, note: "", tone: "good" }
+    : { amount: `Lost ${formatMoney(-made)}`, note: "", tone: "bad" };
+}
+
+function outcome({ status, stakeCents, price }: PickWithGame): Result {
   const stake = formatMoney(stakeCents);
   switch (status) {
     case "open":

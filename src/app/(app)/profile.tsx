@@ -5,7 +5,7 @@ import { MIN_RANKED_PICKS, verdict } from "@/lib/betting/score";
 import { getDb } from "@/lib/db";
 import { formatMoney, formatProfit } from "@/lib/format";
 import type { Person } from "@/lib/friends";
-import { getPicks, getProfile, type Record } from "@/lib/queries";
+import { getActivity, getPicks, getProfile, getShares, type Record } from "@/lib/queries";
 import { sportByKey } from "@/lib/sports";
 
 /** Someone's score, record and picks. Callers check that the viewer may see it. */
@@ -20,10 +20,11 @@ export async function Profile({
 }) {
   const db = await getDb();
   const now = new Date();
-  const [profile, open, settled] = await Promise.all([
+  const [profile, open, shares, finished] = await Promise.all([
     getProfile(db, person.id),
     getPicks(db, [person.id], { limit: 100, open: true }),
-    getPicks(db, [person.id], { limit: 50, open: false }),
+    getShares(db, [person.id], { limit: 100, open: true }),
+    getActivity(db, [person.id], { limit: 50, finished: true }),
   ]);
   const { overall } = profile;
 
@@ -33,7 +34,7 @@ export async function Profile({
         <Score record={overall} name={isViewer ? null : person.username} />
         <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-rule pt-5 sm:grid-cols-4">
           <Fact name="Paper money">{formatMoney(profile.bankrollCents)}</Fact>
-          <Fact name="In open picks">{formatMoney(profile.openStakeCents)}</Fact>
+          <Fact name="In picks and shares">{formatMoney(profile.inPlayCents)}</Fact>
           <Fact name="Profit">
             <span className={cx(overall.profitCents < 0 && "text-red")}>
               {formatProfit(overall.profitCents)}
@@ -84,10 +85,17 @@ export async function Profile({
         )}
       </section>
 
-      {settled.length > 0 && (
+      {shares.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-xl">Shares</h2>
+          <PickList picks={shares} label="Shares" timeZone={timeZone} now={now} />
+        </section>
+      )}
+
+      {finished.length > 0 && (
         <section>
           <h2 className="mb-3 text-xl">Finished picks</h2>
-          <PickList picks={settled} label="Finished picks" timeZone={timeZone} now={now} />
+          <PickList picks={finished} label="Finished picks" timeZone={timeZone} now={now} />
         </section>
       )}
     </div>

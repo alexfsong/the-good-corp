@@ -12,6 +12,8 @@ export type Viewer = {
   bankrollCents: number;
   restarts: number;
   inviteCode: string;
+  /** Admins say who won, which pays everyone's shares. */
+  isAdmin: boolean;
 };
 
 /** The signed-in player, or null. Looked up once per request. */
@@ -27,9 +29,17 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     bankrollCents: player.bankrollCents,
     restarts: player.restarts,
     inviteCode: player.inviteCode,
+    // The login name, since only that is unique.
+    isAdmin: isAdmin(user.username),
   };
 });
 
 export async function requireViewer(): Promise<Viewer> {
   return (await getViewer()) ?? redirect("/login");
+}
+
+/** ADMINS lists usernames, such as "alex,sam". */
+function isAdmin(username: string | null | undefined): boolean {
+  const admins = process.env.ADMINS?.split(",").map((name) => name.trim().toLowerCase());
+  return Boolean(username && admins?.includes(username.toLowerCase()));
 }

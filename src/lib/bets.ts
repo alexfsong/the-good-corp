@@ -3,11 +3,13 @@ import { gradeBet, settledPayoutCents } from "./betting/grade";
 import type { FinalScore, Market, Side } from "./betting/types";
 import type { Db } from "./db";
 import { bet, game, line, player } from "./db/schema";
+import { inTransaction } from "./db/transaction";
 import { MAX_LINE_AGE } from "./odds/pace";
+import { sharesWorthCents } from "./trades";
 
 export const STARTING_BANKROLL_CENTS = 100_000;
 export const MIN_STAKE_CENTS = 100;
-/** Below this, counting open bets, a player can start over. */
+/** Below this, counting open bets and shares, a player can start over. */
 export const BROKE_BELOW_CENTS = 10_000;
 
 export type Offer = {
@@ -146,8 +148,15 @@ export async function settleGame(
   });
 }
 
-export function isBroke(bankrollCents: number, openStakeCents: number): boolean {
-  return bankrollCents + openStakeCents < BROKE_BELOW_CENTS;
+/** Whether someone is nearly out, counting open bets and what their shares would sell for. */
+export async function isBroke(
+  db: Pick<Db, "select">,
+  userId: string,
+  bankrollCents: number,
+): Promise<boolean> {
+  if (bankrollCents >= BROKE_BELOW_CENTS) return false;
+  const inPlay = (await openStakeCents(db, userId)) + (await sharesWorthCents(db, userId));
+  return bankrollCents + inPlay < BROKE_BELOW_CENTS;
 }
 
 /** Gives a broke player a fresh bankroll. Their record and score stay. */
@@ -158,7 +167,7 @@ export async function startOver(db: Db, userId: string): Promise<boolean> {
       .from(player)
       .where(eq(player.userId, userId))
       .for("update");
-    if (!row || !isBroke(row.bankrollCents, await openStakeCents(tx, userId))) return false;
+    if (!row || !(await isBroke(tx, userId, row.bankrollCents))) return false;
     await tx
       .update(player)
       .set({ bankrollCents: STARTING_BANKROLL_CENTS, restarts: sql`${player.restarts} + 1` })
@@ -173,28 +182,4 @@ export async function openStakeCents(db: Pick<Db, "select">, userId: string): Pr
     .from(bet)
     .where(and(eq(bet.userId, userId), eq(bet.status, "open")));
   return Number(row.total);
-}
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-
-/** Runs a transaction where `fail` undoes everything and returns its value. */
-async function inTransaction<T>(
-  db: Db,
-  run: (tx: Tx, fail: (value: T) => never) => Promise<T>,
-): Promise<T> {
-  class Undo extends Error {
-    constructor(readonly value: T) {
-      super("Transaction undone");
-    }
-  }
-  try {
-    return await db.transaction((tx) =>
-      run(tx, (value) => {
-        throw new Undo(value);
-      }),
-    );
-  } catch (error) {
-    if (error instanceof Undo) return error.value;
-    throw error;
-  }
 }

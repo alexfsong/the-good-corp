@@ -6,7 +6,7 @@ import { PickList } from "@/components/pick-row";
 import { card, cx, Loading, plainButton, primaryButton } from "@/components/ui";
 import { getDb } from "@/lib/db";
 import { listFriends, listRequests, type Person } from "@/lib/friends";
-import { getPicks } from "@/lib/queries";
+import { getActivity } from "@/lib/queries";
 import { requireViewer } from "@/lib/session";
 import { getTimeZone } from "@/lib/time-zone";
 import { AddFriendForm } from "./add-friend";
@@ -44,7 +44,7 @@ async function Friends() {
     listFriends(db, viewer.id),
     listRequests(db, viewer.id),
   ]);
-  const picks = await getPicks(db, friends.map((f) => f.id), { limit: 20 });
+  const picks = await getActivity(db, friends.map((f) => f.id), { limit: 20 });
 
   const invite = (
     <Section id="invite" title={friends.length ? "Invite more friends" : "Get your friends in here"}>

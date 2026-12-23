@@ -12,6 +12,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { SHARE_SIDES } from "../betting/shares";
 import { MARKETS, SIDES } from "../betting/types";
 
 const time = (name: string) => timestamp(name, { withTimezone: true });
@@ -197,6 +198,62 @@ export const bet = pgTable(
     index("bet_game_status_idx").on(t.gameId, t.status),
     index("bet_user_placed_idx").on(t.userId, t.placedAt),
     check("bet_stake_positive", sql`${t.stakeCents} > 0`),
+  ],
+);
+
+/* Shares. "Market" already means spread, total or moneyline here, so each market people buy shares in is a question. */
+
+/** A question from questions.ts, once it has prices. */
+export const question = pgTable("question", {
+  id: text("id").primaryKey(),
+  status: text("status", { enum: ["open", "settled", "void"] })
+    .notNull()
+    .default("open"),
+  /** The outcome that won. */
+  winnerId: text("winner_id"),
+  settledAt: time("settled_at"),
+});
+
+/** A team or person who could win. */
+export const outcome = pgTable(
+  "outcome",
+  {
+    id: text("id").primaryKey(),
+    questionId: text("question_id")
+      .notNull()
+      .references(() => question.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** Zero once bookmakers stop offering it, which mostly means they're out. */
+    chance: doublePrecision("chance").notNull(),
+    updatedAt: time("updated_at").notNull(),
+  },
+  (t) => [index("outcome_question_idx").on(t.questionId)],
+);
+
+/** Someone's shares. The row stays once they're gone, as the record of how it went. */
+export const holding = pgTable(
+  "holding",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    outcomeId: text("outcome_id")
+      .notNull()
+      .references(() => outcome.id),
+    side: text("side", { enum: SHARE_SIDES }).notNull(),
+    shares: bigint("shares", { mode: "number" }).notNull(),
+    /** Paid for the shares they still have. */
+    costCents: cents("cost_cents").notNull(),
+    /** Made or lost on the shares they've sold or been paid for. */
+    profitCents: cents("profit_cents").notNull().default(0),
+    boughtAt: time("bought_at").notNull(),
+    /** When the last share went. Null while they have some. */
+    closedAt: time("closed_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.outcomeId, t.side] }),
+    index("holding_outcome_idx").on(t.outcomeId),
+    check("holding_shares_not_negative", sql`${t.shares} >= 0`),
   ],
 );
 

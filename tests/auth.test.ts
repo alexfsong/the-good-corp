@@ -19,6 +19,8 @@ function post(path: string, body: unknown, headers: Record<string, string> = {})
     }),
   );
 }
+const cookies = (response: Response) =>
+  response.headers.get("set-cookie")!.split(/,(?=[^;]+=)/).map((c) => c.split(";")[0]).join("; ");
 const riley = { email: "riley@example.com", password: "correct horse", name: "Riley", username: "Riley" };
 
 describe("accounts", () => {
@@ -43,6 +45,20 @@ describe("accounts", () => {
     expect(await db.select().from(user)).toHaveLength(1);
   });
 
+  it("doesn't let anyone show up under someone else's name", async () => {
+    await post("/sign-up/email", riley);
+    const fake = { ...riley, email: "fake@example.com", username: "fake" };
+    expect((await post("/sign-up/email", { ...fake, displayUsername: "Riley" })).status).toBe(400);
+    expect(await db.select().from(user)).toHaveLength(1);
+
+    const signUp = await post("/sign-up/email", { ...fake, displayUsername: "FAKE" });
+    expect(signUp.status).toBe(200);
+    const renamed = await post("/update-user", { displayUsername: "Riley" }, { cookie: cookies(signUp) });
+    expect(renamed.status).toBe(404);
+    const names = (await db.select().from(user)).map((u) => u.displayUsername);
+    expect(names.sort()).toEqual(["FAKE", "Riley"]);
+  });
+
   it("logs in by username or email, and rejects a wrong password", async () => {
     await post("/sign-up/email", riley);
     expect((await post("/sign-in/username", { username: "riley", password: riley.password })).status).toBe(200);
@@ -62,8 +78,7 @@ describe("accounts", () => {
 
   it("doesn't let the account API change paper money", async () => {
     const signUp = await post("/sign-up/email", { ...riley, bankrollCents: 99_999_999 });
-    const cookie = signUp.headers.get("set-cookie")!.split(/,(?=[^;]+=)/).map((c) => c.split(";")[0]).join("; ");
-    await post("/update-user", { bankrollCents: 99_999_999, name: "R" }, { cookie });
+    await post("/update-user", { bankrollCents: 99_999_999, name: "R" }, { cookie: cookies(signUp) });
     expect((await db.select().from(player))[0].bankrollCents).toBe(100_000);
   });
 });

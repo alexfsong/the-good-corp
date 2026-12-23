@@ -8,6 +8,10 @@ const FACTS = [
     text: "Spreads, totals and moneylines from across US sportsbooks, on real games.",
   },
   {
+    title: "Markets",
+    text: "Buy shares in who wins it all, and sell when the price is right. Super Bowl, NBA title, even the White House.",
+  },
+  {
     title: "Your friends' picks",
     text: "Send one link. Once your friends join, you see each other's picks on every game.",
   },
@@ -45,7 +49,7 @@ export default function LandingPage() {
         </section>
 
         <section aria-label="How it works" className="border-t border-rule py-10">
-          <ul className="grid gap-8 md:grid-cols-3 md:gap-10">
+          <ul className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4 lg:gap-10">
             {FACTS.map((fact) => (
               <li key={fact.title}>
                 <h2 className="text-xl">{fact.title}</h2>

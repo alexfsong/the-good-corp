@@ -1,6 +1,6 @@
 # The Good Corp
 
-A sports betting app with paper money. You start with $1,000, bet on real odds, see your friends' picks, and get a score for how well you know ball. Real money comes later, with the profits going to good causes.
+A sports betting app and prediction market with paper money. You start with $1,000, bet on real odds, buy shares in who wins it all, see your friends' picks, and get a score for how well you know ball. Real money comes later, with the profits going to good causes.
 
 ## Run it on your computer
 
@@ -17,18 +17,20 @@ Open http://localhost:3000. Without an odds key the games are made up, and the a
 
 1. Get a key from [the-odds-api.com](https://the-odds-api.com). Check for the hyphens: they [warn about an impersonator](https://the-odds-api.com/impersonation-warning.html) without them.
 2. Copy `.env.example` to `.env.local` and fill in `ODDS_API_KEY`.
-3. Restart `npm run dev`. Bets on made-up games are refunded.
+3. Restart `npm run dev`. Bets and shares bought at made-up prices are refunded.
 
 The app spaces out its updates so your monthly credits last until they reset. More credits or fewer sports means fresher odds:
 
-| Plan | Sports | New odds about every | Results checked about every |
-|---|---|---|---|
-| Free | 1 | 7 hours | 2 hours |
-| Free | 2 (the default) | 15 hours | 4.5 hours |
-| $30 a month | 2 | 20 minutes | 15 minutes |
-| $30 a month | 6 | 1 hour | 20 minutes |
+| Plan | Sports | New odds about every | Results checked about every | Market prices about every |
+|---|---|---|---|---|
+| Free | 1 | 11 hours | 3.5 hours | Day |
+| Free | 2 (the default) | 22 hours | 6 hours | Day |
+| $30 a month | 2 | 35 minutes | 15 minutes | 35 minutes |
+| $30 a month | 6 | 1.5 hours | 30 minutes | 35 minutes |
 
 Choose sports with `SPORTS` in the same file. Updates run while someone has the app open, plus once a day.
+
+Buying or selling shares gets a new price first if a game might have changed the old one, which costs a credit. The free plan has room for about three of those a day. Past that, the app turns the trade down until the next update. With three or more sports on the free plan, games need all the credits and market prices rarely update.
 
 ## Where it runs
 
@@ -42,6 +44,7 @@ Settings are in the Vercel project, under Environment Variables. They're set for
 | `DATABASE_URL`, `DATABASE_URL_UNPOOLED` | The database, through Neon's connection pool and directly |
 | `BETTER_AUTH_SECRET` | Signs logins. Changing it logs everyone out |
 | `CRON_SECRET` | Lets Vercel run the daily update |
+| `ADMINS` | Who can say who won a market, by username, such as `alex,sam` |
 
 Logins work on the Vercel address or your own domain. If you use a second domain, put its full address in `BETTER_AUTH_URL`.
 
@@ -52,8 +55,11 @@ Vercel's free plan is for [non-commercial use](https://vercel.com/legal/terms), 
 - **Odds:** for each game, the number most sportsbooks are using, at their median price.
 - **Bets:** spread, total or moneyline, in whole dollars. One bet per market per game, and bets are final. There are no parlays.
 - **Grading:** automatic, from final scores. Ties refund the stake, and so does a game with no result after four days.
-- **Ball knowledge:** compares your wins with what the odds expected. 50 means you did exactly as the odds predicted. Bet size doesn't matter, and it takes 10 graded picks to get ranked.
-- **Friends:** you see each other's picks as soon as they're made.
+- **Markets:** who wins the Super Bowl, the NBA title, the college football title and the 2028 election. A share costs 2¢ to 99¢ and pays $1 if you're right. Buy "yes" or "no", as many as you like, and sell any time before the market closes.
+- **Market prices:** the chance that sportsbooks and betting exchanges give, with their cut taken out. You buy one cent above where you can sell. The app takes the other side of every trade.
+- **Paying out a market:** an admin opens "Say who won" at the bottom of it and picks the winner. Everyone is paid at once, and it can't be undone.
+- **Ball knowledge:** compares your wins with what the odds expected. 50 means you did exactly as the odds predicted. Bet size doesn't matter, and it takes 10 graded picks to get ranked. Shares count toward profit instead.
+- **Friends:** you see each other's picks and shares as soon as they're made.
 - **Going broke:** under $100 you can start over with $1,000. Your record stays.
 
 ## Not built yet
@@ -71,6 +77,8 @@ Next.js, Postgres (through Drizzle), Better Auth and Tailwind.
 | `src/lib/betting` | Odds math, grading and the score |
 | `src/lib/odds` | The odds service, made-up games, and when to spend credits |
 | `src/lib/bets.ts` | Placing and settling bets |
+| `src/lib/questions.ts` | The list of markets. Each season needs its own entry |
+| `src/lib/trades.ts` | Buying, selling and paying out shares |
 | `src/app` | Pages, server actions and API routes |
 | `drizzle` | Database migrations |
 

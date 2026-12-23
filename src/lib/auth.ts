@@ -46,8 +46,11 @@ export function createAuth(db: Db) {
       user: {
         create: {
           before: async (user) => {
-            if (!user.username) {
-              throw new APIError("BAD_REQUEST", { message: "Pick a username" });
+            const { username, displayUsername } = user as typeof user & Record<string, unknown>;
+            if (!username) throw new APIError("BAD_REQUEST", { message: "Pick a username" });
+            // What friends see has to be the unique name, so nobody can pass as someone else.
+            if (String(displayUsername).toLowerCase() !== String(username).toLowerCase()) {
+              throw new APIError("BAD_REQUEST", { message: "Pick one username" });
             }
           },
           after: async (user) => {
@@ -56,6 +59,8 @@ export function createAuth(db: Db) {
         },
       },
     },
+    // The app has no way to rename an account, so the library's shouldn't be open either.
+    disabledPaths: ["/update-user"],
     // The library turns this check off under a test runner. Keep it on so tests match production.
     advanced: { disableOriginCheck: false },
     telemetry: { enabled: false },

@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { startOverAction } from "@/app/actions";
-import { Loading, plainButton, Skeleton, Tabs, textLink } from "@/components/ui";
-import { isBroke, openStakeCents } from "@/lib/bets";
+import { StartOver } from "@/components/start-over";
+import { Loading, Skeleton, Tabs, textLink } from "@/components/ui";
+import { openStakeCents } from "@/lib/bets";
 import { getDb } from "@/lib/db";
 import { formatAgo, formatDay, formatMoney, formatTime } from "@/lib/format";
 import { getOddsSource } from "@/lib/odds";
@@ -72,17 +72,7 @@ async function Games({ searchParams }: { searchParams: Props["searchParams"] }) 
         </p>
       )}
 
-      {isBroke(viewer.bankrollCents, openStake) && (
-        <form action={startOverAction} className="flex flex-wrap items-center gap-3 rounded-xl bg-wash px-4 py-3">
-          <p className="flex-1 basis-60">
-            You&apos;re down to {formatMoney(viewer.bankrollCents)}. You can start over with $1,000.
-            Your record stays, and your profile will show the restart.
-          </p>
-          <button type="submit" className={plainButton}>
-            Start over
-          </button>
-        </form>
-      )}
+      <StartOver viewer={viewer} />
 
       <BetSlipProvider bankrollCents={viewer.bankrollCents}>
         {games.length === 0 ? (

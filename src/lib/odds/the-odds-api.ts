@@ -3,12 +3,21 @@ import type { Credits, OddsSource } from "./source";
 
 const BASE_URL = "https://api.the-odds-api.com/v4";
 
+/**
+ * US sportsbooks that price whole seasons, plus exchanges, where most election
+ * betting happens. Ten bookmakers cost the same as one region.
+ */
+const OUTRIGHT_BOOKMAKERS = [
+  "fanduel", "draftkings", "betmgm", "betrivers", "espnbet",
+  "betonlineag", "bovada", "betfair_ex_uk", "smarkets", "matchbook",
+];
+
 const oddsResponse = z.array(
   z.object({
     id: z.string(),
     commence_time: z.iso.datetime({ offset: true }),
-    home_team: z.string().nullable(),
-    away_team: z.string().nullable(),
+    home_team: z.string().nullish(),
+    away_team: z.string().nullish(),
     bookmakers: z.array(
       z.object({
         key: z.string(),
@@ -117,6 +126,20 @@ export function theOddsApi(apiKey: string, fetcher: typeof fetch = fetch): OddsS
             ]
           : [],
       );
+      return { events, credits };
+    },
+
+    async fetchOutrights(key) {
+      const { body, credits } = await get(`/sports/${key}/odds`, {
+        bookmakers: OUTRIGHT_BOOKMAKERS.join(","),
+        markets: "outrights",
+        oddsFormat: "american",
+        dateFormat: "iso",
+      });
+      const events = oddsResponse.parse(body).map((event) => ({
+        startsAt: new Date(event.commence_time),
+        bookmakers: event.bookmakers,
+      }));
       return { events, credits };
     },
   };

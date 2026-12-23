@@ -1,10 +1,13 @@
+import type { ShareSide } from "./betting/shares";
 import type { Market, Side } from "./betting/types";
 import { formatSpread } from "./format";
+import type { Question } from "./questions";
 import { sportByKey } from "./sports";
 import { shortTeam } from "./teams";
 
 type PickOn = { market: Market; side: Side; point: number | null };
 type Matchup = { sport: string; homeTeam: string; awayTeam: string };
+export type Contender = { name: string; question: Pick<Question, "prize" | "sport"> };
 
 function pickedTeam(side: Side, game: Matchup): string {
   return shortTeam(side === "home" ? game.homeTeam : game.awayTeam, game.sport);
@@ -70,4 +73,25 @@ export function winCondition({ market, side, point }: PickOn, game: Matchup): st
     return `You win if ${team} ${win}${tie}.${push}`;
   }
   return `You win if ${team} ${win}, or ${lose} by ${closest === 1 ? "1" : `${closest} or fewer`}.${push}`;
+}
+
+/** "49ers" for a pro team, "Georgia" for a school, the full name for a person */
+export function contenderName({ name, question }: Contender): string {
+  return question.sport ? shortTeam(name, question.sport) : name;
+}
+
+/** "49ers to win the Super Bowl" or "49ers not to win the Super Bowl" */
+export function describeShares(side: ShareSide, contender: Contender): string {
+  const { prize } = contender.question;
+  return `${contenderName(contender)} ${side === "yes" ? "to win" : "not to win"} ${prize}`;
+}
+
+/** What has to happen for a share to pay: "the 49ers win the Super Bowl" */
+export function shareCondition(side: ShareSide, contender: Contender): string {
+  const { sport, prize } = contender.question;
+  const name = contenderName(contender);
+  // Pro teams are plural ("the Lions win"). Schools and people aren't ("Michigan wins").
+  const plural = sport !== undefined && !sportByKey(sport)?.college;
+  const [win, not] = plural ? ["win", "don't win"] : ["wins", "doesn't win"];
+  return `${plural ? `the ${name}` : name} ${side === "yes" ? win : not} ${prize}`;
 }

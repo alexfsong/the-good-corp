@@ -15,6 +15,16 @@ export function formatMoney(cents: number): string {
   return cents < 0 ? MINUS + dollars(cents) : dollars(cents);
 }
 
+/** The price of a share: 27¢ */
+export function formatCents(cents: number): string {
+  return `${cents}¢`;
+}
+
+/** 1 share or 1,250 shares */
+export function formatShares(shares: number): string {
+  return shares === 1 ? "1 share" : `${shares.toLocaleString("en-US")} shares`;
+}
+
 /** +$22.73 or −$25 */
 export function formatProfit(cents: number): string {
   return cents > 0 ? `+${dollars(cents)}` : formatMoney(cents);
@@ -76,6 +86,17 @@ export function formatDay(date: Date, timeZone: string, now: Date): string {
 /** Jan 10 */
 export function formatDate(date: Date, timeZone: string): string {
   return date.toLocaleDateString("en-US", { timeZone, month: "short", day: "numeric" });
+}
+
+/** Feb 14, or Nov 7, 2028 when that's more than a year off */
+export function formatDeadline(date: Date, timeZone: string, now: Date): string {
+  const isFar = date.getTime() - now.getTime() > 365 * 24 * 3_600_000;
+  return date.toLocaleDateString("en-US", {
+    timeZone,
+    month: "short",
+    day: "numeric",
+    year: isFar ? "numeric" : undefined,
+  });
 }
 
 /** just now, 12 min ago, 3 hours ago */

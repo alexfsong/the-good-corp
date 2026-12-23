@@ -1,12 +1,41 @@
-import { and, asc, desc, eq, gt, inArray, like, lt, notLike, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  like,
+  lt,
+  ne,
+  notLike,
+  or,
+  sql,
+} from "drizzle-orm";
+import { openStakeCents } from "./bets";
 import { ballKnowledge, MIN_RANKED_PICKS, type PickStats } from "./betting/score";
+import type { ShareSide } from "./betting/shares";
 import type { Line, Market, Side } from "./betting/types";
 import type { Db } from "./db";
-import { bet, feed, game, line, player, user, type BetStatus } from "./db/schema";
+import {
+  bet,
+  feed,
+  game,
+  holding,
+  line,
+  outcome,
+  player,
+  question,
+  user,
+  type BetStatus,
+} from "./db/schema";
 import { listFriends, toPerson, type Person } from "./friends";
 import { HOUR, MAX_LINE_AGE } from "./odds/pace";
 import { SAMPLE_PREFIX } from "./odds/sample";
 import { lastFetchedBy, type OddsSource } from "./odds/source";
+import { findQuestion, QUESTIONS, storedId, type Question } from "./questions";
+import { sharesWorthCents } from "./trades";
 
 /** How far ahead the board looks. Books post lines weeks early that nobody needs yet. */
 const BOARD_WINDOW = 8 * 24 * HOUR;
@@ -109,6 +138,7 @@ export type PickWithGame = Pick & {
   status: BetStatus;
   payoutCents: number | null;
   placedAt: Date;
+  settledAt: Date | null;
   game: {
     sport: string;
     homeTeam: string;
@@ -152,6 +182,172 @@ export async function getPicks(
     )
     .limit(options.limit);
   return rows.map((row) => ({ ...row.bet, person: toPerson(row.person), game: row.game }));
+}
+
+export type Shares = {
+  person: Person;
+  outcomeId: string;
+  name: string;
+  /** Chance of winning at the latest prices. Zero once bookmakers stop offering it. */
+  chance: number;
+  question: Question;
+  side: ShareSide;
+  shares: number;
+  costCents: number;
+  profitCents: number;
+  boughtAt: Date;
+  closedAt: Date | null;
+  /** How the last of them went. Null while they still have some. */
+  ending: "sold" | "paid" | "void" | null;
+};
+
+/** Shares these people have or had, latest first. */
+export async function getShares(
+  db: Db,
+  userIds: string[],
+  options: { limit: number; open?: boolean },
+): Promise<Shares[]> {
+  if (userIds.length === 0) return [];
+  const isOpen = gt(holding.shares, 0);
+  const rows = await db
+    .select({
+      holding,
+      outcome,
+      question,
+      person: { id: user.id, username: user.username, displayUsername: user.displayUsername },
+    })
+    .from(holding)
+    .innerJoin(outcome, eq(outcome.id, holding.outcomeId))
+    .innerJoin(question, eq(question.id, outcome.questionId))
+    .innerJoin(user, eq(user.id, holding.userId))
+    .where(
+      and(
+        inArray(holding.userId, userIds),
+        options.open === undefined ? undefined : options.open ? isOpen : sql`not ${isOpen}`,
+      ),
+    )
+    .orderBy(desc(options.open === false ? holding.closedAt : holding.boughtAt))
+    .limit(options.limit);
+  return rows.flatMap((row) => {
+    const details = findQuestion(row.question.id);
+    if (!details) return [];
+    const { closedAt } = row.holding;
+    const heldToTheEnd = closedAt && closedAt.getTime() === row.question.settledAt?.getTime();
+    return {
+      ...row.holding,
+      person: toPerson(row.person),
+      name: row.outcome.name,
+      chance: row.outcome.chance,
+      question: details,
+      ending: !closedAt
+        ? null
+        : !heldToTheEnd
+          ? "sold"
+          : row.question.status === "void"
+            ? "void"
+            : "paid",
+    };
+  });
+}
+
+/** Bets and shares together: the latest first, or the latest to finish. */
+export async function getActivity(
+  db: Db,
+  userIds: string[],
+  { limit, finished }: { limit: number; finished?: boolean },
+): Promise<(PickWithGame | Shares)[]> {
+  const options = { limit, open: finished ? false : undefined };
+  const [picks, shares] = await Promise.all([
+    getPicks(db, userIds, options),
+    getShares(db, userIds, options),
+  ]);
+  const time = (item: PickWithGame | Shares) => {
+    if ("game" in item) return (finished && item.settledAt) || item.placedAt;
+    return (finished && item.closedAt) || item.boughtAt;
+  };
+  return [...picks, ...shares].sort((a, b) => +time(b) - +time(a)).slice(0, limit);
+}
+
+/** How long a question stays up after it's settled. */
+const SETTLED_WINDOW = 14 * 24 * HOUR;
+
+export type QuestionCard = {
+  /** The stored id. */
+  id: string;
+  question: Question;
+  status: "open" | "settled" | "void";
+  /** The name of the winner, once it's settled. */
+  winner: string | null;
+  settledAt: Date | null;
+  /** When the prices are from. Null until the first ones arrive. */
+  updatedAt: Date | null;
+  failed: boolean;
+  /** Likeliest first. */
+  outcomes: { id: string; name: string; chance: number; yours: Shares | null }[];
+  friends: Shares[];
+};
+
+/** Every question that's open or just settled, with this source's prices and your and your friends' shares. */
+export async function getQuestions(
+  db: Db,
+  viewer: Person,
+  source: OddsSource,
+  now: Date,
+): Promise<QuestionCard[]> {
+  const ids = QUESTIONS.map((q) => storedId(q, source.isSample));
+  const friends = await listFriends(db, viewer.id);
+  const [stored, outcomes, feeds, yours, theirs] = await Promise.all([
+    db.select().from(question).where(inArray(question.id, ids)),
+    db
+      .select()
+      .from(outcome)
+      .where(inArray(outcome.questionId, ids))
+      .orderBy(desc(outcome.chance), asc(outcome.name)),
+    db.select().from(feed).where(like(feed.key, "question:%")),
+    getShares(db, [viewer.id], { limit: 500, open: true }),
+    getShares(db, friends.map((f) => f.id), { limit: 500, open: true }),
+  ]);
+
+  return QUESTIONS.flatMap((details): QuestionCard[] => {
+    const id = storedId(details, source.isSample);
+    const row = stored.find((q) => q.id === id);
+    const isOver = row?.settledAt && now.getTime() - row.settledAt.getTime() > SETTLED_WINDOW;
+    if (isOver || (!row && now >= details.closesAt)) return [];
+
+    const names = outcomes.filter((o) => o.questionId === id);
+    return [
+      {
+        id,
+        question: details,
+        status: row?.status ?? "open",
+        winner: names.find((o) => o.id === row?.winnerId)?.name ?? null,
+        settledAt: row?.settledAt ?? null,
+        updatedAt: names[0]?.updatedAt ?? null,
+        failed: Boolean(feeds.find((f) => f.key === `question:${details.id}`)?.error),
+        outcomes: names.map((o) => ({
+          ...o,
+          yours: yours.find((s) => s.outcomeId === o.id) ?? null,
+        })),
+        friends: theirs.filter((s) => names.some((o) => o.id === s.outcomeId)),
+      },
+    ];
+  });
+}
+
+/** Made or lost so far on shares sold or paid out, for everyone who has any. */
+async function getShareProfits(db: Db, userIds: string[]): Promise<Map<string, number>> {
+  if (userIds.length === 0) return new Map();
+  const rows = await db
+    .select({ userId: holding.userId, cents: sql`sum(${holding.profitCents})`.mapWith(Number) })
+    .from(holding)
+    .where(
+      and(
+        inArray(holding.userId, userIds),
+        or(isNotNull(holding.closedAt), ne(holding.profitCents, 0)),
+      ),
+    )
+    .groupBy(holding.userId);
+  return new Map(rows.map((row) => [row.userId, row.cents]));
 }
 
 export type Record = PickStats & { pushes: number; profitCents: number; score: number };
@@ -220,7 +416,8 @@ export type Standing = { person: Person; record: Record; rank: number | null };
 
 /**
  * You and your friends. Knowledge ranks only people with enough graded picks,
- * and lists the rest below by how close they are.
+ * and lists the rest below by how close they are. Shares count toward profit
+ * across all sports.
  */
 export async function getLeaderboard(
   db: Db,
@@ -228,16 +425,26 @@ export async function getLeaderboard(
   options: { sport?: string; by: "knowledge" | "profit" },
 ): Promise<Standing[]> {
   const people = [viewer, ...(await listFriends(db, viewer.id))];
-  const rows = await getRecordRows(db, people.map((p) => p.id));
-  const standings = people.map((person) => ({
-    person: { id: person.id, username: person.username },
-    record: sum(
+  const ids = people.map((p) => p.id);
+  const [rows, shares] = await Promise.all([
+    getRecordRows(db, ids),
+    getShareProfits(db, options.sport ? [] : ids),
+  ]);
+  const standings = people.map((person) => {
+    const record = sum(
       rows.filter((r) => r.userId === person.id && (!options.sport || r.sport === options.sport)),
-    ),
-  }));
+    );
+    const profitCents = record.profitCents + (shares.get(person.id) ?? 0);
+    return {
+      person: { id: person.id, username: person.username },
+      record: { ...record, profitCents },
+    };
+  });
 
-  const isRanked = ({ record }: { record: Record }) =>
-    options.by === "knowledge" ? record.graded >= MIN_RANKED_PICKS : record.graded > 0;
+  const isRanked = ({ person, record }: { person: Person; record: Record }) =>
+    options.by === "knowledge"
+      ? record.graded >= MIN_RANKED_PICKS
+      : record.graded > 0 || shares.has(person.id);
   const value = ({ record }: { record: Record }) =>
     options.by === "knowledge" ? record.score : record.profitCents;
   standings.sort(
@@ -259,26 +466,31 @@ export async function getLeaderboard(
 
 export type Profile = {
   bankrollCents: number;
-  openStakeCents: number;
+  /** Open bets, and what their shares would sell for. */
+  inPlayCents: number;
   restarts: number;
+  /** Profit includes shares. */
   overall: Record;
   bySport: { sport: string; record: Record }[];
 };
 
 export async function getProfile(db: Db, userId: string): Promise<Profile> {
-  const [rows, [money], [open]] = await Promise.all([
+  const [rows, [money], stakes, shares, shareProfits] = await Promise.all([
     getRecordRows(db, [userId]),
     db.select().from(player).where(eq(player.userId, userId)),
-    db
-      .select({ cents: sql`coalesce(sum(${bet.stakeCents}), 0)`.mapWith(Number) })
-      .from(bet)
-      .where(and(eq(bet.userId, userId), eq(bet.status, "open"))),
+    openStakeCents(db, userId),
+    sharesWorthCents(db, userId),
+    getShareProfits(db, [userId]),
   ]);
+  const overall = sum(rows);
   return {
     bankrollCents: money?.bankrollCents ?? 0,
-    openStakeCents: open.cents,
+    inPlayCents: stakes + shares,
     restarts: money?.restarts ?? 0,
-    overall: sum(rows),
+    overall: {
+      ...overall,
+      profitCents: overall.profitCents + (shareProfits.get(userId) ?? 0),
+    },
     bySport: rows
       .filter((row) => row.graded > 0)
       .map((row) => ({ sport: row.sport, record: sum([row]) }))

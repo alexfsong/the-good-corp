@@ -2,10 +2,20 @@ import { and, eq, gt, inArray, isNull, like, lt, lte, or, sql } from "drizzle-or
 import type { FinalScore } from "../betting/types";
 import { settleGame } from "../bets";
 import type { Db } from "../db";
-import { bet, feed, game, line, quota } from "../db/schema";
+import { bet, feed, game, holding, line, outcome, question, quota } from "../db/schema";
+import { openQuestions, storedId, type Question } from "../questions";
 import type { Sport } from "../sports";
+import { settleQuestion } from "../trades";
+import { consensusChances } from "./chances";
 import { consensusLines } from "./consensus";
-import { HOUR, shouldFetchOdds, shouldFetchScores, type Quota } from "./pace";
+import {
+  HOUR,
+  shouldCheckPrice,
+  shouldFetchOdds,
+  shouldFetchQuestion,
+  shouldFetchScores,
+  type Quota,
+} from "./pace";
 import { SAMPLE_PREFIX } from "./sample";
 import { lastFetchedBy, type Credits, type OddsSource, type ScoreEvent } from "./source";
 import { OddsApiError } from "./the-odds-api";
@@ -16,6 +26,8 @@ const LOCK_MS = 60_000;
 const RETRY_MS = 5 * 60_000;
 /** Scores are only available for three days. A game still ungraded after four gets refunded. */
 const VOID_AFTER = 96 * HOUR;
+/** Prices for something decided this long after a question closes belong to the next season. */
+const SEASON_SLACK = 30 * 24 * HOUR;
 
 type Context = { db: Db; source: OddsSource; sports: Sport[]; now?: Date };
 
@@ -37,11 +49,69 @@ export async function refreshScores(context: Context, sport: Sport): Promise<Ref
   );
 }
 
+/** Refreshes one question's prices if they're due. */
+export async function refreshQuestion(context: Context, item: Question): Promise<RefreshResult> {
+  return runQuestion(context, item, shouldFetchQuestion);
+}
+
+/** Refreshes them right before a trade, unless credits are short. */
+export async function checkPrice(context: Context, item: Question): Promise<RefreshResult> {
+  return runQuestion(context, item, shouldCheckPrice);
+}
+
+async function runQuestion(context: Context, item: Question, isDue: IsDue): Promise<RefreshResult> {
+  const now = context.now ?? new Date();
+  if (now >= item.closesAt) return "skipped";
+  const [stored] = await context.db
+    .select({ status: question.status })
+    .from(question)
+    .where(eq(question.id, storedId(item, context.source.isSample)));
+  if (stored && stored.status !== "open") return "skipped";
+  return runIfDue(context, `question:${item.id}`, isDue, (startedAt) =>
+    syncQuestion(context, item, startedAt),
+  );
+}
+
+async function syncQuestion({ db, source }: Context, item: Question, now: Date) {
+  const { events, credits } = await source.fetchOutrights(item.key);
+  // Next season's prices can show up under the same key before this one is settled.
+  const latest = item.closesAt.getTime() + SEASON_SLACK;
+  const event = events.find((e) => e.startsAt.getTime() < latest);
+  const chances = consensusChances(event?.bookmakers ?? []);
+  // Bookmakers sometimes close everything for a while. The old prices stay up, too old to trade on.
+  if (chances.length === 0) return credits;
+
+  const questionId = storedId(item, source.isSample);
+  await db.transaction(async (tx) => {
+    await tx.insert(question).values({ id: questionId }).onConflictDoNothing();
+    await tx
+      .insert(outcome)
+      .values(
+        chances.map(({ key, name, chance }) => ({
+          id: `${questionId}:${key}`,
+          questionId,
+          name,
+          chance,
+          updatedAt: now,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: outcome.id,
+        set: { chance: sql`excluded.chance`, updatedAt: now },
+      });
+    await tx
+      .update(outcome)
+      .set({ chance: 0, updatedAt: now })
+      .where(and(eq(outcome.questionId, questionId), lt(outcome.updatedAt, now)));
+  });
+  return credits;
+}
+
 async function syncOdds({ db, source }: Context, sport: Sport, now: Date) {
   const { events, credits } = await source.fetchOdds(sport.key);
   // Games already underway come back with live prices. We only take bets before the start.
   const upcoming = events.filter((event) => event.startsAt > now);
-  if (!source.isSample) await refundSampleGames(db, now);
+  if (!source.isSample) await refundSamples(db, now);
 
   await db.transaction(async (tx) => {
     const known = upcoming.length
@@ -131,13 +201,19 @@ function finalScore(
   return { homeScore, awayScore };
 }
 
-/** After switching from sample games to real odds, hand back any paper money left on samples. */
-async function refundSampleGames(db: Db, now: Date) {
-  const samples = await db
-    .select({ id: game.id })
-    .from(game)
-    .where(and(like(game.id, `${SAMPLE_PREFIX}%`), eq(game.status, "scheduled")));
-  for (const { id } of samples) await settleGame(db, id, "void", now);
+/** After switching from samples to real odds, hand back any paper money left on them. */
+async function refundSamples(db: Db, now: Date) {
+  const games = await db
+    .selectDistinct({ id: bet.gameId })
+    .from(bet)
+    .where(and(like(bet.gameId, `${SAMPLE_PREFIX}%`), eq(bet.status, "open")));
+  for (const { id } of games) await settleGame(db, id, "void", now);
+  const questions = await db
+    .selectDistinct({ id: outcome.questionId })
+    .from(holding)
+    .innerJoin(outcome, eq(outcome.id, holding.outcomeId))
+    .where(and(like(outcome.questionId, `${SAMPLE_PREFIX}%`), gt(holding.shares, 0)));
+  for (const { id } of questions) await settleQuestion(db, id, "void", now);
 }
 
 async function hasGameToGrade(db: Db, sport: Sport, now: Date): Promise<boolean> {
@@ -158,20 +234,28 @@ async function hasGameToGrade(db: Db, sport: Sport, now: Date): Promise<boolean>
   return row !== undefined;
 }
 
+type IsDue = (input: {
+  quota: Quota | null;
+  sports: number;
+  questions: number;
+  lastFetchedAt: Date | null;
+  now: Date;
+}) => boolean;
+
 /** Runs a paid job at most once per interval, even with many visitors arriving together. */
 async function runIfDue(
   { db, source, sports, now = new Date() }: Context,
   key: string,
-  isDue: (input: {
-    quota: Quota | null;
-    sports: number;
-    lastFetchedAt: Date | null;
-    now: Date;
-  }) => boolean,
+  isDue: IsDue,
   job: (now: Date) => Promise<Credits | null>,
 ): Promise<RefreshResult> {
   const [current] = await db.select().from(feed).where(eq(feed.key, key));
-  const input = { quota: await readQuota(db), sports: sports.length, now };
+  const input = {
+    quota: await readQuota(db),
+    sports: sports.length,
+    questions: openQuestions(now).length,
+    now,
+  };
   if (current?.lockedUntil && current.lockedUntil > now) return "skipped";
   if (!isDue({ ...input, lastFetchedAt: lastFetchedBy(source, current) })) return "skipped";
 
