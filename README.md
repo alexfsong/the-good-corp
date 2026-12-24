@@ -45,10 +45,25 @@ Settings are in the Vercel project, under Environment Variables. They're set for
 | `BETTER_AUTH_SECRET` | Signs logins. Changing it logs everyone out |
 | `CRON_SECRET` | Lets Vercel run the daily update |
 | `ADMINS` | Who can say who won a market, by username, such as `alex,sam` |
+| `KALSHI_DEMO_KEY_ID`, `KALSHI_DEMO_PRIVATE_KEY`, `DEMO_CODE` | Turn on the private demo below |
 
 Logins work on the Vercel address or your own domain. If you use a second domain, put its full address in `BETTER_AUTH_URL`.
 
 Vercel's free plan is for [non-commercial use](https://vercel.com/legal/terms), which fits trying it with friends. A business needs a paid plan.
+
+## The private demo
+
+`/demo/YOUR-CODE` is what a real-money version could look like: sports trading through [Kalshi](https://kalshi.com), with a 1¢ fee on each share and the profits going to a good cause. Orders go to Kalshi's [test exchange](https://docs.kalshi.com/getting_started/demo_env), where the money isn't real. The code can't reach the real exchange.
+
+1. Make an account at [demo.kalshi.co](https://demo.kalshi.co). That's `.co`, not `.com`.
+2. Add test money with a [test card number](https://docs.kalshi.com/getting_started/demo_env).
+3. Create an API key in your account settings there. You get a key ID, and a private key that's shown once.
+4. In the Vercel project, under Environment Variables, add the three settings above for Production. Paste the whole private key, including its first and last lines. For `DEMO_CODE`, use something long and random, such as the output of `openssl rand -hex 12`.
+5. Deploy again.
+
+Without `DEMO_CODE`, the page doesn't exist. Anyone with the link can trade with your test account, so only send it to people you're showing it to. Kalshi has to approve an app before the public can use it.
+
+The test exchange doesn't collect our fee. The demo works it out from the account's trades.
 
 ## How it plays
 
@@ -66,7 +81,7 @@ Vercel's free plan is for [non-commercial use](https://vercel.com/legal/terms), 
 
 - Password reset and email confirmation. Someone who forgets their password needs a new account.
 - Private groups and notifications.
-- Real money.
+- Real money. The private demo shows how it could work.
 
 ## For developers
 
@@ -79,7 +94,8 @@ Next.js, Postgres (through Drizzle), Better Auth and Tailwind.
 | `src/lib/bets.ts` | Placing and settling bets |
 | `src/lib/questions.ts` | The list of markets. Each season needs its own entry |
 | `src/lib/trades.ts` | Buying, selling and paying out shares |
-| `src/app` | Pages, server actions and API routes |
+| `src/lib/kalshi` | Kalshi's test exchange: signing, prices, orders and fees |
+| `src/app` | Pages, server actions and API routes. The demo is in `src/app/demo` |
 | `drizzle` | Database migrations |
 
 ```bash
