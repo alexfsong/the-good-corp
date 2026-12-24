@@ -56,8 +56,8 @@ Vercel's free plan is for [non-commercial use](https://vercel.com/legal/terms), 
 `/demo/YOUR-CODE` is what a real-money version could look like: sports trading through [Kalshi](https://kalshi.com), with a 1¢ fee on each share and the profits going to a good cause. Orders go to Kalshi's [test exchange](https://docs.kalshi.com/getting_started/demo_env), where the money isn't real. The code can't reach the real exchange.
 
 1. Make an account at [demo.kalshi.co](https://demo.kalshi.co). That's `.co`, not `.com`.
-2. Add test money with a [test card number](https://docs.kalshi.com/getting_started/demo_env).
-3. Create an API key in your account settings there. You get a key ID, and a private key that's shown once.
+2. Add test money with the made-up card in [Kalshi's guide](https://help.kalshi.com/en/articles/13823775-creating-and-using-a-demo-account).
+3. In your account settings there, choose "Create New API Key". You get a key ID, and a private key that's shown once.
 4. In the Vercel project, under Environment Variables, add the three settings above for Production. Paste the whole private key, including its first and last lines. For `DEMO_CODE`, use something long and random, such as the output of `openssl rand -hex 12`.
 5. Deploy again.
 

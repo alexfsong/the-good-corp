@@ -7,7 +7,9 @@ import { kalshiFeeCents, receipt, sharesFor, toBook } from "@/lib/kalshi/shares"
 
 const pem = { type: "pkcs8", format: "pem" } as const;
 const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const KEY = { id: "key-1", privateKey: rsa.privateKey.export(pem) as string };
+// Kalshi hands out RSA keys in this older format.
+const KEY = { id: "key-1", privateKey: rsa.privateKey.export({ type: "pkcs1", format: "pem" }) as string };
+const NOW = new Date("2027-01-09T12:00:00Z");
 
 type Call = { url: URL; method: string; headers: Headers; body: Record<string, unknown> | null };
 
@@ -32,7 +34,7 @@ function setUp(answers: Record<string, unknown | ((call: Call) => unknown)>, key
 
 const market = (ticker: string, bid: string, ask: string, more = {}) => ({
   ticker,
-  title: "Kansas City at Denver",
+  event_ticker: "G",
   yes_sub_title: ticker,
   status: "active",
   rules_primary: "If it happens, this pays.",
@@ -49,7 +51,7 @@ describe("talking to Kalshi", () => {
   it("only ever calls the test exchange", async () => {
     const { client, calls } = setUp({ "/markets": {} });
     await client.get("/markets");
-    expect(calls[0].url.host).toBe("external-api.demo.kalshi.co");
+    expect(calls[0].url.host).toBe("demo-api.kalshi.co");
   });
 
   it("signs the time, method and path, without what comes after the question mark", async () => {
@@ -97,14 +99,16 @@ describe("talking to Kalshi", () => {
     [401, "key", "key"],
     [400, "refused", "refused"],
     [429, "unavailable", "unavailable"],
+    [408, "unsure", "unavailable"],
+    [403, "refused", "key"],
     [500, "unsure", "unavailable"],
   ])("sorts out status %i", async (status, forOrder, forReading) => {
     const { client } = setUp({
-      "/x": () => Response.json({ error: { message: "insufficient balance" } }, { status }),
+      "/x": () => Response.json({ error: { message: "invalid order", details: "bad price" } }, { status }),
     });
     await expect(client.post("/x", {})).rejects.toMatchObject({ kind: forOrder });
     await expect(client.get("/x")).rejects.toMatchObject({ kind: forReading });
-    await expect(client.get("/x")).rejects.toThrow(/insufficient balance/);
+    await expect(client.get("/x")).rejects.toThrow(/invalid order: bad price/);
   });
 });
 
@@ -147,7 +151,7 @@ describe("offers", () => {
     const { client, calls } = setUp({
       "/events": { events: [{ event_ticker: "G", title: "A at B", markets: [market("A", "0.4100", "0.4350")] }] },
     });
-    const [event] = await getEvents(client, ["GAME"]);
+    const [event] = await getEvents(client, ["GAME"], NOW);
     expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({
       series_ticker: "GAME",
       status: "open",
@@ -160,21 +164,38 @@ describe("offers", () => {
     });
   });
 
-  it("leaves out sides with no offers and events with nothing to buy", async () => {
+  it("reads the day of a game, and leaves out ones that ended long ago", async () => {
+    const at = (time: string) => [market("A", "0.4000", "0.5000", { expected_expiration_time: time })];
+    const { client } = setUp({
+      "/events": {
+        events: [
+          { event_ticker: "OLD", title: "x", sub_title: "DAL at PHI (Sep 4)", markets: at("2025-09-05T03:20:00Z") },
+          { event_ticker: "LATE", title: "x", sub_title: "KC vs DEN (Jan 9)", markets: at("2027-01-09T09:00:00Z") },
+          { event_ticker: "TITLE", title: "x", sub_title: "2026-27", markets: at("2027-02-14T23:30:00Z") },
+        ],
+      },
+    });
+    const events = await getEvents(client, ["GAME"], NOW);
+    expect(events.map((e) => [e.ticker, e.day])).toEqual([["LATE", "Jan 9"], ["TITLE", null]]);
+  });
+
+  it("leaves out sides with no offers and events nobody is trading", async () => {
     const { client } = setUp({
       "/events": {
         events: [
           { event_ticker: "EMPTY", title: "x", markets: [market("A", "0.0000", "1.0000")] },
           { event_ticker: "SHUT", title: "x", markets: [market("A", "0.4000", "0.5000", { status: "closed" })] },
           { event_ticker: "NONE", title: "x" },
-          { event_ticker: "HALF", title: "x", markets: [market("A", "0.0000", "0.0500")] },
+          { event_ticker: "ONE-WAY", title: "x", markets: [market("A", "0.0000", "0.9900")] },
+          { event_ticker: "HALF", title: "x", markets: [market("A", "0.0000", "0.0500"), market("B", "0.6000", "0.6200")] },
         ],
       },
     });
-    const events = await getEvents(client, ["GAME"]);
+    const events = await getEvents(client, ["GAME"], NOW);
     expect(events.map((e) => e.ticker)).toEqual(["HALF"]);
-    expect(events[0].outcomes[0].offers.no.buy).toBeNull();
-    expect(events[0].outcomes[0].offers.yes.sell).toBeNull();
+    expect(events[0].outcomes.map((o) => o.ticker)).toEqual(["B", "A"]);
+    expect(events[0].outcomes[1].offers.no.buy).toBeNull();
+    expect(events[0].outcomes[1].offers.yes.sell).toBeNull();
   });
 
   it("puts the soonest event and the favorite first", async () => {
@@ -190,7 +211,7 @@ describe("offers", () => {
         events: url.searchParams.get("series_ticker") === "ONE" ? [game("LATE", "20")] : [game("SOON", "11")],
       }),
     });
-    const events = await getEvents(client, ["ONE", "TWO"]);
+    const events = await getEvents(client, ["ONE", "TWO"], NOW);
     expect(events.map((e) => e.ticker)).toEqual(["SOON", "LATE"]);
     expect(events[0].outcomes.map((o) => o.ticker)).toEqual(["SOON1", "SOON0"]);
   });
@@ -207,6 +228,7 @@ describe("the account", () => {
         ],
       },
       "/markets": { markets: [market("B", "0.4000", "0.4200"), market("A", "0.4100", "0.4300")] },
+      "/events": { events: [{ event_ticker: "G", title: "Kansas City vs Denver" }] },
       // Two pages of trades.
       "/portfolio/fills": ({ url }: Call) =>
         url.searchParams.get("cursor") === "next"
@@ -219,7 +241,10 @@ describe("the account", () => {
       ["A", "yes", 30, 1_290],
       ["B", "no", 10, 550],
     ]);
-    expect(calls.find((c) => c.url.pathname.endsWith("/markets"))!.url.searchParams.get("tickers")).toBe("A,B");
+    expect(account.positions[0].title).toBe("Kansas City vs Denver");
+    const asked = (path: string) => calls.find((c) => c.url.pathname.endsWith(path))!.url.searchParams.get("tickers");
+    expect(asked("/markets")).toBe("A,B");
+    expect(asked("/events")).toBe("G");
   });
 
   it("doesn't look up markets for an empty account", async () => {

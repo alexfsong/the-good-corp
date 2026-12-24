@@ -15,7 +15,15 @@ export type Outcome = {
   offers: Offers;
 };
 
-export type SportsEvent = { ticker: string; title: string; at: Date; outcomes: Outcome[] };
+export type SportsEvent = {
+  ticker: string;
+  title: string;
+  /** The day of a game, such as "Dec 27". */
+  day: string | null;
+  /** About when it's decided. */
+  endsAt: Date;
+  outcomes: Outcome[];
+};
 
 export type Position = {
   outcome: Outcome;
@@ -40,7 +48,7 @@ const cents = amount.transform((dollars) => Math.round(dollars * 10_000) / 100);
 
 const marketSchema = z.object({
   ticker: z.string(),
-  title: z.string().nullish(),
+  event_ticker: z.string(),
   yes_sub_title: z.string(),
   status: z.string(),
   rules_primary: z.string().nullish(),
@@ -59,6 +67,7 @@ const eventsResponse = z.object({
     z.object({
       event_ticker: z.string(),
       title: z.string(),
+      sub_title: z.string().nullish(),
       markets: z.array(marketSchema).nullish(),
     }),
   ),
@@ -111,9 +120,17 @@ function readOutcome(market: Market): Outcome {
 }
 
 const canBuy = ({ offers }: Outcome) => Boolean(offers.yes.buy || offers.no.buy);
+const canTradeBothWays = ({ offers }: Outcome) => Boolean(offers.yes.buy && offers.yes.sell);
 
-/** Open events with something to buy, soonest first. Favorites come first in each. */
-export async function getEvents(kalshi: Kalshi, series: string[]): Promise<SportsEvent[]> {
+/** The test exchange leaves some old games open for years. A live one is over by now. */
+const LONGEST_OVERRUN = 6 * 3_600_000;
+
+/** Upcoming events people are trading, soonest first. Favorites come first in each. */
+export async function getEvents(
+  kalshi: Kalshi,
+  series: string[],
+  now: Date,
+): Promise<SportsEvent[]> {
   const responses = await Promise.all(
     series.map((ticker) =>
       kalshi.get("/events", {
@@ -126,17 +143,20 @@ export async function getEvents(kalshi: Kalshi, series: string[]): Promise<Sport
   );
   return responses
     .flatMap((response) => eventsResponse.parse(response).events)
-    .map(({ event_ticker, title, markets }) => ({
+    .map(({ event_ticker, title, sub_title, markets }) => ({
       ticker: event_ticker,
       title,
-      at: startOf(markets ?? []),
+      // Games have it at the end, as in "KC vs DEN (Dec 27)".
+      day: sub_title?.match(/\(([A-Z][a-z]{2} \d{1,2})\)$/)?.[1] ?? null,
+      endsAt: endOf(markets ?? []),
       outcomes: (markets ?? []).map(readOutcome).filter(canBuy).sort(byChance),
     }))
-    .filter((event) => event.outcomes.length > 0)
-    .sort((a, b) => a.at.getTime() - b.at.getTime());
+    .filter((event) => event.endsAt.getTime() > now.getTime() - LONGEST_OVERRUN)
+    .filter((event) => event.outcomes.some(canTradeBothWays))
+    .sort((a, b) => a.endsAt.getTime() - b.endsAt.getTime());
 }
 
-function startOf(markets: Market[]): Date {
+function endOf(markets: Market[]): Date {
   const [first] = markets;
   return new Date(
     first?.occurrence_datetime ?? first?.expected_expiration_time ?? first?.close_time ?? 0,
@@ -169,12 +189,15 @@ async function getPositions(kalshi: Kalshi): Promise<Position[]> {
   const { markets } = marketsResponse.parse(
     await kalshi.get("/markets", { tickers: held.map((p) => p.ticker).join(","), limit: "1000" }),
   );
+  const { events } = eventsResponse.parse(
+    await kalshi.get("/events", { tickers: [...new Set(markets.map((m) => m.event_ticker))].join(",") }),
+  );
   return held.flatMap((p) => {
     const market = markets.find((m) => m.ticker === p.ticker);
     if (!market) return [];
     return {
       outcome: readOutcome(market),
-      title: market.title ?? "",
+      title: events.find((e) => e.event_ticker === market.event_ticker)?.title ?? "",
       side: p.position_fp > 0 ? "yes" : "no",
       shares: Math.abs(p.position_fp),
       costCents: Math.round(p.market_exposure_dollars),

@@ -57,7 +57,8 @@ async function Demo({ params, searchParams }: Props) {
   const sport = DEMO_SPORTS.find((s) => s.slug === search.sport) ?? DEMO_SPORTS[0];
   // Kalshi's requests are signed with the time, which can't be read ahead of a visit.
   await connection();
-  const loaded = await load(sport.series);
+  const now = new Date();
+  const loaded = await load(sport.series, now);
 
   if ("problem" in loaded) {
     return (
@@ -70,7 +71,6 @@ async function Demo({ params, searchParams }: Props) {
   }
 
   const { account, events } = loaded;
-  const now = new Date();
   return (
     <OrderSlipProvider code={code} cashCents={account.cashCents}>
       <Frame cashCents={account.cashCents}>
@@ -101,7 +101,7 @@ async function Demo({ params, searchParams }: Props) {
                 key={event.ticker}
                 event={event}
                 positions={account.positions}
-                day={formatDay(event.at, timeZone, now)}
+                day={event.day ?? formatDay(event.endsAt, timeZone, now)}
               />
             ))}
           </div>
@@ -117,7 +117,7 @@ type Loaded =
   | { account: Account; events: SportsEvent[] }
   | { problem: { title: string; text: string } };
 
-async function load(series: string[]): Promise<Loaded> {
+async function load(series: string[], now: Date): Promise<Loaded> {
   let kalshi: Kalshi | null;
   try {
     kalshi = connect();
@@ -129,7 +129,7 @@ async function load(series: string[]): Promise<Loaded> {
         },
       };
     }
-    const [account, events] = await Promise.all([getAccount(kalshi), getEvents(kalshi, series)]);
+    const [account, events] = await Promise.all([getAccount(kalshi), getEvents(kalshi, series, now)]);
     return { account, events };
   } catch (error) {
     console.error("Kalshi demo failed:", error);

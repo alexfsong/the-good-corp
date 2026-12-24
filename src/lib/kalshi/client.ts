@@ -5,7 +5,7 @@ import { constants, createPrivateKey, sign, type KeyObject } from "node:crypto";
  * can't reach the real one. Money there isn't real, and its keys don't work on
  * the real exchange.
  */
-const HOST = "https://external-api.demo.kalshi.co";
+const HOST = "https://demo-api.kalshi.co";
 const ROOT = "/trade-api/v2";
 
 export class KalshiError extends Error {
@@ -88,9 +88,15 @@ async function readError(response: Response, isOrder: boolean): Promise<KalshiEr
   const { status } = response;
   const body = await response.json().catch(() => null);
   const error = body?.error ?? body;
-  const said = typeof error?.message === "string" ? error.message : `status ${status}`;
-  if (status === 401 || status === 403) return new KalshiError("key", `Kalshi refused the key: ${said}`);
-  if (status >= 500) return new KalshiError(isOrder ? "unsure" : "unavailable", `Kalshi failed: ${said}`);
-  if (status === 429) return new KalshiError("unavailable", `Too many requests to Kalshi: ${said}`);
-  return new KalshiError("refused", said);
+  const said = [error?.message, error?.details].filter((part) => part && typeof part === "string");
+  const message = said.join(": ") || `status ${status}`;
+  // An order can also get a 403 because of where it came from.
+  if (status === 401 || (status === 403 && !isOrder)) {
+    return new KalshiError("key", `Kalshi refused the key: ${message}`);
+  }
+  if (status >= 500 || status === 408) {
+    return new KalshiError(isOrder ? "unsure" : "unavailable", `Kalshi failed: ${message}`);
+  }
+  if (status === 429) return new KalshiError("unavailable", `Too many requests to Kalshi: ${message}`);
+  return new KalshiError("refused", message);
 }
